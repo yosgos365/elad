@@ -1,0 +1,10 @@
+{
+  "projectId": "shluchimoffice-elad",
+  "appId": "1:234222933271:web:268817af5fc899bcd45352",
+  "apiKey": "AIzaSyC9h_m6ISZJUkwKA8Dl2VkyDZK5_0aWun0",
+  "authDomain": "shluchimoffice-elad.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "shluchimoffice-elad.firebasestorage.app",
+  "messagingSenderId": "234222933271",
+  "measurementId": "G-WDGG0N48EV"
+}

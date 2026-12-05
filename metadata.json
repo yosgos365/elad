@@ -1,0 +1,6 @@
+{
+  "name": "Shluchim Office - Total Elad",
+  "description": "מעקב שיחות, מידע חשוב ותזכורות לקשר אישי עם בחורי הישיבה",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
