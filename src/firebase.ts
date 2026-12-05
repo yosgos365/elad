@@ -6,7 +6,8 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db =
   firebaseConfig.firestoreDatabaseId &&
-  firebaseConfig.firestoreDatabaseId !== '(default)'
+  firebaseConfig.firestoreDatabaseId !== '(default)' &&
+  firebaseConfig.projectId !== 'shluchimoffice-elad'
     ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
     : getFirestore(app);
 export const auth = getAuth(app);

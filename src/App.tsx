@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   limit,
@@ -10,13 +11,14 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  ArrowRight,
   Bell,
   Copy,
   ExternalLink,
   LogIn,
   LogOut,
   Menu,
-  PhoneCall,
+  MessageCircle,
   Users,
   UserCheck,
   X,
@@ -39,6 +41,29 @@ import type {
   StudentNote,
 } from './types';
 
+function getFirstName(rawName: string | null | undefined): string {
+  const cleaned = (rawName || '').trim();
+  if (!cleaned) return '';
+  const base = cleaned.includes('@') ? cleaned.split('@')[0] : cleaned;
+  return base.split(/\s+/)[0] || base;
+}
+
+function isHiddenAdminProfile(
+  profile: ShaliachProfile,
+  currentAdminUid?: string | null
+): boolean {
+  if (currentAdminUid && profile.uid === currentAdminUid) return true;
+  if (profile.uid === 'TkpEq49JEIYUsctw7sgcyCIkH5N2') return true;
+  const uname = profile.username.trim().toLowerCase();
+  const dname = profile.displayName.trim().toLowerCase();
+  if (uname === ADMIN_EMAIL || dname === ADMIN_EMAIL) return true;
+  if (uname === 'yossigoshen770' || dname === 'yossigoshen770') return true;
+  if (uname === 'מנהל' || dname === 'מנהל') return true;
+  if (uname === 'יוסי גושן' || dname === 'יוסי גושן') return true;
+  if (uname === 'yossi goshen' || dname === 'yossi goshen') return true;
+  return false;
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -51,12 +76,15 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(true);
 
   const [activeView, setActiveView] = useState<NavView>('students');
+  const [viewHistory, setViewHistory] = useState<NavView[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [rulesPending, setRulesPending] = useState(false);
   const [copiedRules, setCopiedRules] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -162,10 +190,40 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [userMenuOpen]);
+
   const isAdmin = Boolean(
     user &&
-      ((user.email?.toLowerCase() === ADMIN_EMAIL && user.emailVerified) ||
-        isAdminDoc)
+      (user.email?.toLowerCase() === ADMIN_EMAIL || isAdminDoc)
+  );
+
+  useEffect(() => {
+    if (!isAdmin || !user) return;
+    const staleAdminDocs = shluchim.filter((s) =>
+      isHiddenAdminProfile(s, user.uid)
+    );
+    for (const stale of staleAdminDocs) {
+      void deleteDoc(doc(db, 'shluchim', stale.uid)).catch(() => {
+        // Non-fatal cleanup
+      });
+    }
+  }, [isAdmin, user, shluchim]);
+
+  const visibleShluchim = useMemo(
+    () =>
+      shluchim.filter(
+        (s) => !isHiddenAdminProfile(s, isAdmin && user ? user.uid : null)
+      ),
+    [shluchim, isAdmin, user]
   );
 
   const currentShaliach = useMemo(
@@ -175,12 +233,60 @@ export default function App() {
 
   const canEdit = Boolean(authReady && user && (currentShaliach || isAdmin));
 
-  const currentUserName =
-    currentShaliach?.displayName ||
-    (isAdmin ? 'מנהל' : null) ||
-    user?.displayName ||
-    user?.email?.split('@')[0] ||
-    null;
+  const currentUserName = isAdmin
+    ? 'מנהל'
+    : currentShaliach?.displayName ||
+      user?.displayName ||
+      user?.email?.split('@')[0] ||
+      null;
+
+  const firstName = getFirstName(currentUserName);
+
+  function navigateToView(nextView: NavView) {
+    if (nextView === 'students') {
+      setActiveView('students');
+      setViewHistory([]);
+      setSelectedStudentId(null);
+      return;
+    }
+    if (nextView !== activeView) {
+      setViewHistory((prev) => [...prev.slice(-15), activeView]);
+      setActiveView(nextView);
+    }
+    setSelectedStudentId(null);
+  }
+
+  const canGoBack = Boolean(
+    authModalOpen ||
+      mobileMenuOpen ||
+      selectedStudentId ||
+      viewHistory.length > 0 ||
+      activeView !== 'students'
+  );
+
+  function handleBack() {
+    if (authModalOpen) {
+      setAuthModalOpen(false);
+      return;
+    }
+    if (mobileMenuOpen) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    if (selectedStudentId) {
+      setSelectedStudentId(null);
+      return;
+    }
+    if (viewHistory.length > 0) {
+      const prev = viewHistory[viewHistory.length - 1];
+      setViewHistory((h) => h.slice(0, -1));
+      setActiveView(prev);
+      return;
+    }
+    if (activeView !== 'students') {
+      setActiveView('students');
+    }
+  }
 
   const selectedStudent = useMemo(
     () => STUDENTS.find((s) => s.id === selectedStudentId) ?? null,
@@ -200,8 +306,8 @@ export default function App() {
   }[] = [
     { id: 'students', label: 'בחורים', count: String(STUDENTS.length), icon: Users },
     { id: 'reminders', label: 'תזכורות', count: String(openRemindersCount), icon: Bell },
-    { id: 'calls', label: 'שיחות אחרונות', count: String(calls.length), icon: PhoneCall },
-    { id: 'shluchim', label: 'שלוחים', count: String(shluchim.length), icon: UserCheck },
+    { id: 'calls', label: 'שיחות אחרונות', count: String(calls.length), icon: MessageCircle },
+    { id: 'shluchim', label: 'שלוחים', count: String(visibleShluchim.length), icon: UserCheck },
   ];
 
   const viewTitle =
@@ -214,7 +320,17 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa] text-[#1f1f1f]">
       <header className="h-14 lg:h-16 bg-[#f8f9fa] border-b border-[#e8eaed] px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {canGoBack && (
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="חזור אחורה"
+              className="p-2 rounded-full text-[#444746] hover:bg-[#e8eaed] transition-colors shrink-0"
+            >
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -227,41 +343,55 @@ export default function App() {
             href="/"
             onClick={(e) => {
               e.preventDefault();
-              setActiveView('students');
-              setSelectedStudentId(null);
+              navigateToView('students');
             }}
-            className="flex items-center gap-2 whitespace-nowrap min-w-0"
+            aria-label="דף הבית"
+            className="flex items-center shrink-0"
           >
             <img
               src="/logo.jpeg"
-              alt="Shluchim Office - Total Elad"
+              alt="לוגו"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border border-[#e8eaed] bg-white shrink-0"
             />
-            <span className="text-sm sm:text-lg font-medium tracking-tight text-[#1f1f1f] font-[var(--font-display)] truncate">
-              Shluchim Office - Total Elad
-            </span>
           </a>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {user ? (
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-2 text-sm font-medium text-[#1f1f1f]">
-                <span className="w-8 h-8 rounded-full bg-[#d3e3fd] text-[#041e49] flex items-center justify-center text-xs font-semibold shrink-0">
-                  {currentUserName?.slice(0, 1) || 'ש'}
+            <div ref={userMenuRef} className="relative flex items-center gap-2.5">
+              {firstName && (
+                <span className="text-xs sm:text-sm font-medium text-[#1f1f1f] truncate max-w-[140px]">
+                  שלום {firstName}
                 </span>
-                <span className="hidden sm:inline truncate max-w-[140px]">
-                  {currentUserName}
-                </span>
-              </div>
+              )}
               <button
                 type="button"
-                onClick={() => void logoutShaliach()}
-                className="px-2.5 py-1.5 text-xs font-medium text-[#444746] hover:bg-[#e8eaed] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
+                onClick={() => setUserMenuOpen((v) => !v)}
+                aria-label="תפריט משתמש"
+                aria-expanded={userMenuOpen}
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#d3e3fd] hover:bg-[#c2d7fa] text-[#041e49] flex items-center justify-center text-xs sm:text-sm font-semibold shrink-0 transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">יציאה</span>
+                {firstName?.slice(0, 1) || currentUserName?.slice(0, 1) || 'ש'}
               </button>
+
+              {userMenuOpen && (
+                <div className="absolute left-0 top-full mt-2 w-44 bg-white border border-[#dadce0] rounded-xl shadow-lg py-1.5 z-50">
+                  <div className="px-3.5 py-2 border-b border-[#e8eaed] text-xs text-[#5f6368] truncate">
+                    {currentUserName || firstName}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      void logoutShaliach();
+                    }}
+                    className="w-full px-3.5 py-2 text-xs sm:text-sm font-medium text-[#d93025] hover:bg-[#fce8e6]/60 flex items-center gap-2 transition-colors"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>יציאה</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <button
@@ -286,16 +416,11 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-3 py-2 mb-2 border-b border-[#e8eaed]">
-              <div className="flex items-center gap-2">
-                <img
-                  src="/logo.jpeg"
-                  alt="Shluchim Office"
-                  className="w-7 h-7 rounded-md object-cover border border-[#e8eaed] bg-white"
-                />
-                <span className="text-sm font-medium text-[#1f1f1f] font-[var(--font-display)]">
-                  Shluchim Office
-                </span>
-              </div>
+              <img
+                src="/logo.jpeg"
+                alt="לוגו"
+                className="w-8 h-8 rounded-lg object-cover border border-[#e8eaed] bg-white"
+              />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -314,7 +439,7 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => {
-                      setActiveView(item.id);
+                      navigateToView(item.id);
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full px-4 py-2.5 rounded-full text-sm font-medium flex items-center justify-between transition-colors ${
@@ -346,7 +471,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveView(item.id)}
+                  onClick={() => navigateToView(item.id)}
                   className={`w-full px-4 py-2.5 rounded-full text-sm font-medium flex items-center justify-between transition-colors ${
                     active
                       ? 'bg-[#d3e3fd] text-[#041e49]'
@@ -396,45 +521,72 @@ export default function App() {
             </div>
           )}
 
-          {activeView !== 'students' && (
+          {!selectedStudent && activeView !== 'students' && (
             <h1 className="text-lg font-semibold text-[#1f1f1f]">{viewTitle}</h1>
           )}
 
-          {activeView === 'students' && (
-            <StudentsTable
-              students={STUDENTS}
+          {selectedStudent && (
+            <StudentDrawer
+              student={selectedStudent}
               calls={calls}
               notes={notes}
               reminders={reminders}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              loading={dataLoading}
-              onSelectStudent={(s) => setSelectedStudentId(s.id)}
+              shluchim={visibleShluchim}
+              currentUserUid={user?.uid ?? null}
+              currentUserName={currentUserName}
+              canEdit={canEdit}
+              isAdmin={isAdmin}
+              onClose={() => setSelectedStudentId(null)}
+              onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
 
-          {activeView === 'reminders' && (
+          {activeView === 'students' && (
+            <div className={selectedStudent ? 'hidden' : ''}>
+              <StudentsTable
+                students={STUDENTS}
+                calls={calls}
+                notes={notes}
+                reminders={reminders}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                loading={dataLoading}
+                onSelectStudent={(s) => {
+                  setSelectedStudentId(s.id);
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+            </div>
+          )}
+
+          {!selectedStudent && activeView === 'reminders' && (
             <RemindersView
               reminders={reminders}
               currentUserUid={user?.uid ?? null}
               canEdit={canEdit}
               isAdmin={isAdmin}
-              onSelectStudent={(s) => setSelectedStudentId(s.id)}
+              onSelectStudent={(s) => {
+                setSelectedStudentId(s.id);
+                window.scrollTo({ top: 0 });
+              }}
             />
           )}
 
-          {activeView === 'calls' && (
+          {!selectedStudent && activeView === 'calls' && (
             <CallsFeedView
               calls={calls}
-              shluchim={shluchim}
+              shluchim={visibleShluchim}
               searchQuery={searchQuery}
-              onSelectStudent={(s) => setSelectedStudentId(s.id)}
+              onSelectStudent={(s) => {
+                setSelectedStudentId(s.id);
+                window.scrollTo({ top: 0 });
+              }}
             />
           )}
 
-          {activeView === 'shluchim' && (
+          {!selectedStudent && activeView === 'shluchim' && (
             <ShluchimView
-              shluchim={shluchim}
+              shluchim={visibleShluchim}
               calls={calls}
               notes={notes}
               isAdmin={isAdmin}
@@ -442,20 +594,6 @@ export default function App() {
           )}
         </main>
       </div>
-
-      <StudentDrawer
-        student={selectedStudent}
-        calls={calls}
-        notes={notes}
-        reminders={reminders}
-        shluchim={shluchim}
-        currentUserUid={user?.uid ?? null}
-        currentUserName={currentUserName}
-        canEdit={canEdit}
-        isAdmin={isAdmin}
-        onClose={() => setSelectedStudentId(null)}
-        onOpenAuth={() => setAuthModalOpen(true)}
-      />
 
       <AuthModal
         open={authModalOpen}

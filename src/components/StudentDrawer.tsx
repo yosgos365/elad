@@ -1,14 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Bell,
   Bookmark,
   Check,
+  MessageCircle,
   Pencil,
-  PhoneCall,
   Pin,
   PinOff,
   Trash2,
-  X,
 } from 'lucide-react';
 import { formatDisplayDate, isOverdue, todayIsoDate } from '../lib/dateUtils';
 import {
@@ -57,7 +56,6 @@ export function StudentDrawer({
   currentUserName,
   canEdit,
   isAdmin,
-  onClose,
   onOpenAuth,
 }: StudentDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>('calls');
@@ -82,6 +80,12 @@ export function StudentDrawer({
   const [remAssigneeUid, setRemAssigneeUid] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setTab('calls');
+    setEditingCallId(null);
+    setEditingNoteId(null);
+  }, [student?.id]);
 
   if (!student) return null;
 
@@ -198,67 +202,52 @@ export function StudentDrawer({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex justify-end bg-black/25"
-      onClick={onClose}
+    <section
+      className="bg-white border border-[#dadce0] rounded-2xl overflow-hidden"
+      aria-label={student.fullName}
     >
-      <aside
-        className="w-full max-w-xl bg-white h-full border-r border-[#dadce0] shadow-xl flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-        aria-label={student.fullName}
-      >
-        <div className="px-6 py-5 border-b border-[#e8eaed] flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold text-[#1f1f1f] truncate">
-              {student.fullName}
-            </h2>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
-              <span className="tabular-nums">מס׳ {student.number}</span>
-              <span aria-hidden="true">·</span>
-              <span>שיעור {student.shiur}</span>
-              <span aria-hidden="true">·</span>
-              <span>{student.rabbanim}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {!canEdit && (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors whitespace-nowrap"
-              >
-                התחבר לעריכה
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="סגור"
-              className="p-2 rounded-full text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+      <div className="px-5 sm:px-6 py-4 border-b border-[#e8eaed] flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-semibold text-[#1f1f1f] truncate">
+            {student.fullName}
+          </h1>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
+            <span>שיעור {student.shiur}</span>
+            <span aria-hidden="true">·</span>
+            <span>{student.rabbanim}</span>
           </div>
         </div>
+        {!canEdit && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors whitespace-nowrap"
+            >
+              התחבר לעריכה
+            </button>
+          </div>
+        )}
+      </div>
 
-        <div className="px-6 flex border-b border-[#e8eaed] gap-6">
+        <div className="px-4 sm:px-6 flex items-center border-b border-[#e8eaed] gap-5 sm:gap-6 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => setTab('calls')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
+            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               tab === 'calls'
                 ? 'border-[#1a73e8] text-[#1a73e8]'
                 : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
             }`}
           >
-            <PhoneCall className="w-4 h-4" />
+            <MessageCircle className="w-4 h-4" />
             <span>שיחות</span>
             <span className="tabular-nums text-xs">({studentCalls.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('notes')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
+            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               tab === 'notes'
                 ? 'border-[#1a73e8] text-[#1a73e8]'
                 : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
@@ -271,7 +260,7 @@ export function StudentDrawer({
           <button
             type="button"
             onClick={() => setTab('reminders')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
+            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
               tab === 'reminders'
                 ? 'border-[#1a73e8] text-[#1a73e8]'
                 : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
@@ -283,7 +272,7 @@ export function StudentDrawer({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="p-5 sm:p-6 space-y-5">
           {tab === 'calls' && (
             <>
               {canEdit && (
@@ -713,8 +702,7 @@ export function StudentDrawer({
               )}
             </>
           )}
-        </div>
-      </aside>
-    </div>
+      </div>
+    </section>
   );
 }

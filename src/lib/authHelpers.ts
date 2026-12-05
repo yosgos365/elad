@@ -108,37 +108,53 @@ export async function loginShaliach(params: {
   const cleanUsername = params.username.trim();
   const email = encodeUsernameToEmail(cleanUsername);
   const credential = await signInWithEmailAndPassword(auth, email, params.password);
+  const { user } = credential;
 
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', credential.user.uid));
-    if (!adminSnap.exists()) {
-      const profileRef = doc(db, 'shluchim', credential.user.uid);
-      const snap = await getDoc(profileRef);
-      if (!snap.exists()) {
+  const isAdminAccount =
+    (user.email?.toLowerCase() === ADMIN_EMAIL && Boolean(user.emailVerified)) ||
+    cleanUsername === 'מנהל' ||
+    cleanUsername.toLowerCase() === ADMIN_EMAIL;
+
+  if (!isAdminAccount) {
+    let isAdminByDoc = false;
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      isAdminByDoc = adminSnap.exists();
+    } catch {
+      isAdminByDoc = false;
+    }
+
+    if (!isAdminByDoc) {
+      let profileExists = false;
+      try {
+        const snap = await getDoc(doc(db, 'shluchim', user.uid));
+        profileExists = snap.exists();
+      } catch {
+        profileExists = false;
+      }
+      if (!profileExists) {
         await createShaliachProfile({
-          uid: credential.user.uid,
+          uid: user.uid,
           username: cleanUsername.slice(0, 50),
-          displayName: (credential.user.displayName || cleanUsername).slice(0, 80),
+          displayName: (user.displayName || cleanUsername).slice(0, 80),
         });
       }
     }
-  } catch {
-    // Non-fatal check
   }
 
   await saveBrowserCredential(
     cleanUsername,
     params.password,
-    credential.user.displayName || cleanUsername
+    user.displayName || cleanUsername
   );
-  return credential.user;
+  return user;
 }
 
 export async function loginWithGoogle(): Promise<User> {
   const credential = await signInWithPopup(auth, googleProvider);
   const { user } = credential;
 
-  if (user.email?.toLowerCase() === ADMIN_EMAIL && Boolean(user.emailVerified)) {
+  if (user.email?.toLowerCase() === ADMIN_EMAIL) {
     return user;
   }
 

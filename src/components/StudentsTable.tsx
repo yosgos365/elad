@@ -72,7 +72,7 @@ export function StudentsTable({
     return students.filter((s) => {
       if (shiurFilter !== 'all' && s.shiur !== shiurFilter) return false;
       if (q) {
-        const hay = `${s.fullName} ${s.rabbanim} ${s.number}`.toLowerCase();
+        const hay = `${s.fullName} ${s.rabbanim}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (statusFilter === 'uncalled' && latestCallByStudent.has(s.id)) return false;
@@ -102,7 +102,8 @@ export function StudentsTable({
         <div className="flex-1 flex items-center gap-2.5 bg-white border border-[#dadce0] focus-within:border-[#1a73e8] focus-within:ring-1 focus-within:ring-[#1a73e8] rounded-full px-4 py-2.5 transition-all">
           <Search className="w-4 h-4 text-[#5f6368] shrink-0" />
           <input
-            type="search"
+            type="text"
+            inputMode="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="חיפוש בחור..."
@@ -192,8 +193,7 @@ export function StudentsTable({
             <table className="w-full text-right border-collapse">
               <thead className="hidden md:table-header-group">
                 <tr className="border-b border-[#e8eaed] text-xs font-medium text-[#5f6368]">
-                  <th className="py-3 pr-5 pl-3 w-14 font-medium">מס׳</th>
-                  <th className="py-3 px-3 font-medium">שם הבחור</th>
+                  <th className="py-3 pr-5 pl-3 font-medium">שם הבחור</th>
                   <th className="py-3 px-3 font-medium">שיעור ורבנים</th>
                   <th className="py-3 px-3 font-medium">שיחה אחרונה</th>
                   <th className="py-3 pl-5 pr-3 font-medium text-left w-24">מעקב</th>
@@ -212,10 +212,7 @@ export function StudentsTable({
                       onClick={() => onSelectStudent(student)}
                       className="hover:bg-[#f1f3f4]/70 cursor-pointer transition-colors"
                     >
-                      <td className="py-3 pr-4 md:pr-5 pl-2 md:pl-3 text-xs text-[#5f6368] tabular-nums w-10">
-                        {student.number}
-                      </td>
-                      <td className="py-3 px-2 md:px-3">
+                      <td className="py-3 pr-4 md:pr-5 pl-2 md:pl-3">
                         <div className="font-medium text-[#1f1f1f]">{student.fullName}</div>
                         <div className="text-xs text-[#5f6368] md:hidden mt-0.5">
                           שיעור {student.shiur} · {student.rabbanim}

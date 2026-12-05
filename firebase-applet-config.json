@@ -6,5 +6,7 @@
   "firestoreDatabaseId": "(default)",
   "storageBucket": "shluchimoffice-elad.firebasestorage.app",
   "messagingSenderId": "234222933271",
-  "measurementId": "G-WDGG0N48EV"
+  "measurementId": "G-WDGG0N48EV",
+  "oAuthClientId": "234222933271-li96qdroqgiuaofd0mgf8lublfnobgq9.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }
