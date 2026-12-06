@@ -32,6 +32,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         (request.auth.token.email == 'yossigoshen770@gmail.com' && request.auth.token.email_verified == true)
+        || request.auth.uid == 'TkpEq49JEIYUsctw7sgcyCIkH5N2'
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -99,6 +100,22 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBackup(data) {
+      return data.keys().hasAll(['reason', 'label', 'backupDate', 'createdByUid', 'createdByName', 'remindersCount', 'callsCount', 'notesCount', 'payloadJson', 'createdAtMs', 'createdAt'])
+        && data.keys().hasOnly(['reason', 'label', 'backupDate', 'createdByUid', 'createdByName', 'remindersCount', 'callsCount', 'notesCount', 'payloadJson', 'createdAtMs', 'createdAt'])
+        && data.reason in ['daily_0001', 'auto_change', 'manual', 'pre_restore']
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 150
+        && isValidDateStr(data.backupDate)
+        && isValidId(data.createdByUid)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80
+        && data.remindersCount is int && data.remindersCount >= 0 && data.remindersCount <= 10000
+        && data.callsCount is int && data.callsCount >= 0 && data.callsCount <= 10000
+        && data.notesCount is int && data.notesCount >= 0 && data.notesCount <= 10000
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000
+        && data.createdAtMs is int && data.createdAtMs > 0
+        && data.createdAt is timestamp;
+    }
+
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && uid == request.auth.uid;
       allow list, write: if false;
@@ -130,20 +147,25 @@ service cloud.firestore {
       allow create: if isActiveShaliach()
         && isValidId(callId)
         && isValidCall(incoming())
-        && incoming().shaliachUid == request.auth.uid
+        && (incoming().shaliachUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isActiveShaliach()
         && isValidId(callId)
         && isValidCall(incoming())
         && (existing().shaliachUid == request.auth.uid || isAdmin())
-        && incoming().shaliachUid == existing().shaliachUid
-        && incoming().shaliachName == existing().shaliachName
-        && incoming().studentId == existing().studentId
-        && incoming().studentName == existing().studentName
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['callDate', 'summary', 'updatedAt']);
+        && (
+          isAdmin()
+          || (
+            incoming().shaliachUid == existing().shaliachUid
+            && incoming().shaliachName == existing().shaliachName
+            && incoming().studentId == existing().studentId
+            && incoming().studentName == existing().studentName
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['callDate', 'summary', 'updatedAt'])
+          )
+        );
       allow delete: if isActiveShaliach()
         && isValidId(callId)
         && (existing().shaliachUid == request.auth.uid || isAdmin());
@@ -155,19 +177,24 @@ service cloud.firestore {
       allow create: if isActiveShaliach()
         && isValidId(noteId)
         && isValidNote(incoming())
-        && incoming().authorUid == request.auth.uid
+        && (incoming().authorUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isActiveShaliach()
         && isValidId(noteId)
         && isValidNote(incoming())
-        && incoming().authorUid == existing().authorUid
-        && incoming().authorName == existing().authorName
-        && incoming().studentId == existing().studentId
-        && incoming().studentName == existing().studentName
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'updatedAt']);
+        && (
+          isAdmin()
+          || (
+            incoming().authorUid == existing().authorUid
+            && incoming().authorName == existing().authorName
+            && incoming().studentId == existing().studentId
+            && incoming().studentName == existing().studentName
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'updatedAt'])
+          )
+        );
       allow delete: if isActiveShaliach()
         && isValidId(noteId)
         && (existing().authorUid == request.auth.uid || isAdmin());
@@ -179,30 +206,44 @@ service cloud.firestore {
       allow create: if isActiveShaliach()
         && isValidId(reminderId)
         && isValidReminder(incoming())
-        && incoming().createdByUid == request.auth.uid
-        && incoming().status == 'open'
+        && (incoming().createdByUid == request.auth.uid || isAdmin())
+        && (incoming().status == 'open' || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isActiveShaliach()
         && isValidId(reminderId)
         && isValidReminder(incoming())
-        && incoming().createdByUid == existing().createdByUid
-        && incoming().createdByName == existing().createdByName
-        && incoming().studentId == existing().studentId
-        && incoming().studentName == existing().studentName
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          isAdmin()
           || (
-            existing().status == 'open'
-            && (existing().createdByUid == request.auth.uid || existing().assignedUid == request.auth.uid || isAdmin())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'assignedUid', 'assignedName', 'updatedAt'])
+            incoming().createdByUid == existing().createdByUid
+            && incoming().createdByName == existing().createdByName
+            && incoming().studentId == existing().studentId
+            && incoming().studentName == existing().studentName
+            && incoming().createdAt == existing().createdAt
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              || (
+                existing().status == 'open'
+                && (existing().createdByUid == request.auth.uid || existing().assignedUid == request.auth.uid)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'assignedUid', 'assignedName', 'updatedAt'])
+              )
+            )
           )
         );
       allow delete: if isActiveShaliach()
         && isValidId(reminderId)
         && (existing().createdByUid == request.auth.uid || existing().assignedUid == request.auth.uid || isAdmin());
+    }
+
+    match /backups/{backupId} {
+      allow get, list, delete: if isAdmin() && isValidId(backupId);
+      allow create: if isActiveShaliach()
+        && isValidId(backupId)
+        && isValidBackup(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
     }
   }
 }

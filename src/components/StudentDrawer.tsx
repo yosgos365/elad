@@ -7,6 +7,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { formatDisplayDate, isOverdue, todayIsoDate } from '../lib/dateUtils';
@@ -639,63 +640,83 @@ export function StudentDrawer({
                         className="py-3.5 first:pt-0 flex items-start justify-between gap-3"
                       >
                         <div className="flex items-start gap-3 min-w-0">
-                          <button
-                            type="button"
-                            disabled={!canEdit}
-                            onClick={() =>
-                              void toggleReminderStatus(
-                                rem.id,
-                                rem.status === 'open' ? 'done' : 'open'
-                              )
-                            }
-                            aria-label={
-                              rem.status === 'done' ? 'סמן כפתוחה' : 'סמן כהושלמה'
-                            }
-                            className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                              rem.status === 'done'
-                                ? 'bg-[#1a73e8] border-[#1a73e8] text-white'
-                                : canEdit
-                                  ? 'border-[#5f6368] hover:border-[#1a73e8]'
-                                  : 'border-[#dadce0] cursor-default'
-                            }`}
-                          >
-                            {rem.status === 'done' && <Check className="w-3.5 h-3.5" />}
-                          </button>
-                          <div className="min-w-0">
-                            <p
-                              className={`text-sm ${
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() =>
+                                void toggleReminderStatus(
+                                  rem.id,
+                                  rem.status === 'open' ? 'done' : 'open'
+                                )
+                              }
+                              aria-label={
+                                rem.status === 'done' ? 'בטל אישור משימה' : 'סמן כבוצעה'
+                              }
+                              className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                                 rem.status === 'done'
-                                  ? 'line-through text-[#5f6368]'
-                                  : 'text-[#1f1f1f]'
+                                  ? 'bg-[#1e8e3e] border-[#1e8e3e] text-white'
+                                  : canEdit
+                                    ? 'border-[#5f6368] hover:border-[#1a73e8]'
+                                    : 'border-[#dadce0] cursor-default'
                               }`}
                             >
-                              {rem.title}
-                            </p>
-                            <div className="mt-1 flex items-center gap-2 text-xs text-[#5f6368]">
-                              <span
-                                className={`tabular-nums ${
-                                  overdue ? 'text-[#d93025] font-medium' : ''
+                              {rem.status === 'done' && <Check className="w-3.5 h-3.5" />}
+                            </button>
+                            <div className="min-w-0">
+                              <p
+                                className={`text-sm ${
+                                  rem.status === 'done'
+                                    ? 'line-through text-[#5f6368]'
+                                    : 'text-[#1f1f1f]'
                                 }`}
                               >
-                                {formatDisplayDate(rem.dueDate)}
-                                {overdue ? ' (באיחור)' : ''}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{rem.assignedName}</span>
+                                {rem.title}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
+                                {rem.status === 'done' && (
+                                  <>
+                                    <span className="font-medium text-[#137333]">
+                                      משימה זו בוצעה
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                  </>
+                                )}
+                                <span
+                                  className={`tabular-nums ${
+                                    overdue ? 'text-[#d93025] font-medium' : ''
+                                  }`}
+                                >
+                                  {formatDisplayDate(rem.dueDate)}
+                                  {overdue ? ' (באיחור)' : ''}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span>{rem.assignedName}</span>
+                              </div>
                             </div>
                           </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {canEdit && rem.status === 'done' && (
+                              <button
+                                type="button"
+                                onClick={() => void toggleReminderStatus(rem.id, 'open')}
+                                className="px-2.5 py-1 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>בטל אישור</span>
+                              </button>
+                            )}
+                            {canEdit && canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => void removeReminder(rem.id)}
+                                aria-label="מחק תזכורת"
+                                className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        {canEdit && canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => void removeReminder(rem.id)}
-                            aria-label="מחק תזכורת"
-                            className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
                     );
                   })}
                 </div>

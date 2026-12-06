@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Trash2 } from 'lucide-react';
+import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { STUDENTS } from '../data/students';
 import { formatDisplayDate, isDueToday, isOverdue } from '../lib/dateUtils';
 import { removeReminder, toggleReminderStatus } from '../lib/firestoreActions';
@@ -13,7 +13,7 @@ interface RemindersViewProps {
   onSelectStudent: (student: Student) => void;
 }
 
-type RemFilter = 'open' | 'mine' | 'done';
+type RemFilter = 'all' | 'open' | 'mine' | 'done';
 
 export function RemindersView({
   reminders,
@@ -22,7 +22,8 @@ export function RemindersView({
   isAdmin,
   onSelectStudent,
 }: RemindersViewProps) {
-  const [filter, setFilter] = useState<RemFilter>('open');
+  const [filter, setFilter] = useState<RemFilter>('all');
+  const [sessionDoneIds, setSessionDoneIds] = useState<Set<string>>(() => new Set());
 
   const studentById = useMemo(
     () => new Map(STUDENTS.map((s) => [s.id, s])),
@@ -32,20 +33,64 @@ export function RemindersView({
   const list = useMemo(() => {
     return reminders
       .filter((r) => {
-        if (filter === 'open') return r.status === 'open';
+        if (filter === 'all') return true;
+        if (filter === 'open') return r.status === 'open' || sessionDoneIds.has(r.id);
         if (filter === 'done') return r.status === 'done';
-        return r.status === 'open' && r.assignedUid === currentUserUid;
+        return (
+          (r.status === 'open' || sessionDoneIds.has(r.id)) &&
+          r.assignedUid === currentUserUid
+        );
       })
-      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }, [reminders, filter, currentUserUid]);
+      .sort((a, b) => {
+        if (filter === 'all' && a.status !== b.status) {
+          return a.status === 'open' ? -1 : 1;
+        }
+        return a.dueDate.localeCompare(b.dueDate);
+      });
+  }, [reminders, filter, currentUserUid, sessionDoneIds]);
+
+  async function handleToggle(rem: Reminder) {
+    const nextStatus = rem.status === 'open' ? 'done' : 'open';
+    if (nextStatus === 'done') {
+      setSessionDoneIds((prev) => {
+        const next = new Set(prev);
+        next.add(rem.id);
+        return next;
+      });
+    } else {
+      setSessionDoneIds((prev) => {
+        const next = new Set(prev);
+        next.delete(rem.id);
+        return next;
+      });
+    }
+    await toggleReminderStatus(rem.id, nextStatus);
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="flex items-center gap-1 p-1 bg-[#f0f4f9] rounded-lg">
           <button
             type="button"
-            onClick={() => setFilter('open')}
+            onClick={() => {
+              setFilter('all');
+              setSessionDoneIds(new Set());
+            }}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              filter === 'all'
+                ? 'bg-white text-[#1a73e8] shadow-xs'
+                : 'text-[#444746] hover:text-[#1f1f1f]'
+            }`}
+          >
+            הכל ({reminders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFilter('open');
+              setSessionDoneIds(new Set());
+            }}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               filter === 'open'
                 ? 'bg-white text-[#1a73e8] shadow-xs'
@@ -57,7 +102,10 @@ export function RemindersView({
           {currentUserUid && (
             <button
               type="button"
-              onClick={() => setFilter('mine')}
+              onClick={() => {
+                setFilter('mine');
+                setSessionDoneIds(new Set());
+              }}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 filter === 'mine'
                   ? 'bg-white text-[#1a73e8] shadow-xs'
@@ -69,14 +117,17 @@ export function RemindersView({
           )}
           <button
             type="button"
-            onClick={() => setFilter('done')}
+            onClick={() => {
+              setFilter('done');
+              setSessionDoneIds(new Set());
+            }}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               filter === 'done'
                 ? 'bg-white text-[#1a73e8] shadow-xs'
                 : 'text-[#444746] hover:text-[#1f1f1f]'
             }`}
           >
-            הושלמו ({reminders.filter((r) => r.status === 'done').length})
+            בוצעו ({reminders.filter((r) => r.status === 'done').length})
           </button>
         </div>
       </div>
@@ -100,22 +151,17 @@ export function RemindersView({
               return (
                 <div
                   key={rem.id}
-                  className="px-5 py-3.5 flex items-start justify-between gap-4 hover:bg-[#f8f9fa] transition-colors"
+                  className="px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#f8f9fa] transition-colors"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() =>
-                        void toggleReminderStatus(
-                          rem.id,
-                          rem.status === 'open' ? 'done' : 'open'
-                        )
-                      }
-                      aria-label={rem.status === 'done' ? 'סמן כפתוחה' : 'סמן כהושלמה'}
+                      onClick={() => void handleToggle(rem)}
+                      aria-label={rem.status === 'done' ? 'בטל אישור משימה' : 'סמן כבוצעה'}
                       className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                         rem.status === 'done'
-                          ? 'bg-[#1a73e8] border-[#1a73e8] text-white'
+                          ? 'bg-[#1e8e3e] border-[#1e8e3e] text-white'
                           : canEdit
                             ? 'border-[#5f6368] hover:border-[#1a73e8]'
                             : 'border-[#dadce0] cursor-default'
@@ -134,6 +180,14 @@ export function RemindersView({
                         {rem.title}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
+                        {rem.status === 'done' && (
+                          <>
+                            <span className="font-medium text-[#137333]">
+                              משימה זו בוצעה
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         {student ? (
                           <button
                             type="button"
@@ -163,16 +217,28 @@ export function RemindersView({
                       </div>
                     </div>
                   </div>
-                  {canEdit && canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => void removeReminder(rem.id)}
-                      aria-label="מחק תזכורת"
-                      className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {canEdit && rem.status === 'done' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggle(rem)}
+                        className="px-2.5 py-1 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>בטל אישור</span>
+                      </button>
+                    )}
+                    {canEdit && canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => void removeReminder(rem.id)}
+                        aria-label="מחק תזכורת"
+                        className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

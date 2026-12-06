@@ -1,15 +1,25 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db =
-  firebaseConfig.firestoreDatabaseId &&
-  firebaseConfig.firestoreDatabaseId !== '(default)' &&
-  firebaseConfig.projectId !== 'shluchimoffice-elad'
-    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-    : getFirestore(app);
+const useDefaultDb =
+  !firebaseConfig.firestoreDatabaseId ||
+  firebaseConfig.firestoreDatabaseId === '(default)' ||
+  firebaseConfig.projectId === 'shluchimoffice-elad';
+
+export const db = useDefaultDb
+  ? initializeFirestore(app, { experimentalForceLongPolling: true })
+  : initializeFirestore(
+      app,
+      { experimentalForceLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -76,5 +86,3 @@ export async function testConnection(): Promise<void> {
     }
   }
 }
-
-void testConnection();

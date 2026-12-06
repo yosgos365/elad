@@ -15,6 +15,7 @@ import {
   Bell,
   Copy,
   ExternalLink,
+  History,
   LogIn,
   LogOut,
   Menu,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthModal } from './components/AuthModal';
+import { BackupsView } from './components/BackupsView';
 import { CallsFeedView } from './components/CallsFeedView';
 import { RemindersView } from './components/RemindersView';
 import { ShluchimView } from './components/ShluchimView';
@@ -32,14 +34,22 @@ import { StudentsTable } from './components/StudentsTable';
 import { FIRESTORE_RULES_TEXT } from './data/firestoreRulesText';
 import { STUDENTS } from './data/students';
 import { ADMIN_EMAIL, auth, db } from './firebase';
-import { logoutShaliach } from './lib/authHelpers';
+import { encodeUsernameToEmail, logoutShaliach } from './lib/authHelpers';
+import {
+  ensureDaily0001Backup,
+  setLiveBackupSource,
+} from './lib/backupService';
 import type {
+  BackupSnapshot,
   CallLog,
   NavView,
   Reminder,
   ShaliachProfile,
   StudentNote,
 } from './types';
+
+const ADMIN_USERNAME_EMAIL = encodeUsernameToEmail('מנהל');
+const ADMIN_LEGACY_UID = 'TkpEq49JEIYUsctw7sgcyCIkH5N2';
 
 function getFirstName(rawName: string | null | undefined): string {
   const cleaned = (rawName || '').trim();
@@ -73,6 +83,7 @@ export default function App() {
   const [calls, setCalls] = useState<CallLog[]>([]);
   const [notes, setNotes] = useState<StudentNote[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [cloudBackups, setCloudBackups] = useState<BackupSnapshot[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
 
   const [activeView, setActiveView] = useState<NavView>('students');
@@ -83,6 +94,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [rulesPending, setRulesPending] = useState(false);
+  const [backupsRulesPending, setBackupsRulesPending] = useState(false);
   const [copiedRules, setCopiedRules] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -104,9 +116,18 @@ export default function App() {
   useEffect(() => {
     const onSnapshotPermissionError = (err: unknown, path: string) => {
       setDataLoading(false);
-      setRulesPending(true);
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn(`Firestore rules pending for ${path}:`, msg);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (
+        code === 'permission-denied' ||
+        msg.includes('Missing or insufficient permissions')
+      ) {
+        setRulesPending(true);
+      }
+      console.warn(`Firestore snapshot issue for ${path}:`, msg);
     };
 
     const shluchimQuery = query(
@@ -203,8 +224,52 @@ export default function App() {
 
   const isAdmin = Boolean(
     user &&
-      (user.email?.toLowerCase() === ADMIN_EMAIL || isAdminDoc)
+      (user.email?.toLowerCase() === ADMIN_EMAIL ||
+        user.email?.toLowerCase() === ADMIN_USERNAME_EMAIL ||
+        user.uid === ADMIN_LEGACY_UID ||
+        isAdminDoc)
   );
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setCloudBackups([]);
+      setBackupsRulesPending(false);
+      if (activeView === 'backups') {
+        setActiveView('students');
+      }
+      return;
+    }
+
+    const backupsQuery = query(collection(db, 'backups'), limit(100));
+    const unsubBackups = onSnapshot(
+      backupsQuery,
+      (snap) => {
+        setBackupsRulesPending(false);
+        setCloudBackups(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<BackupSnapshot, 'id'>),
+            source: 'cloud',
+          }))
+        );
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        if (
+          code === 'permission-denied' ||
+          msg.includes('Missing or insufficient permissions')
+        ) {
+          setBackupsRulesPending(true);
+        }
+      }
+    );
+
+    return () => unsubBackups();
+  }, [isAdmin, activeView]);
 
   useEffect(() => {
     if (!isAdmin || !user) return;
@@ -241,6 +306,26 @@ export default function App() {
       null;
 
   const firstName = getFirstName(currentUserName);
+
+  useEffect(() => {
+    setLiveBackupSource({
+      calls,
+      notes,
+      reminders,
+      actorUid: user?.uid ?? null,
+      actorName: currentUserName,
+      dataReady: !dataLoading,
+    });
+  }, [calls, notes, reminders, user?.uid, currentUserName, dataLoading]);
+
+  useEffect(() => {
+    if (!canEdit || dataLoading) return;
+    void ensureDaily0001Backup();
+    const timer = window.setInterval(() => {
+      void ensureDaily0001Backup();
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [canEdit, dataLoading]);
 
   function navigateToView(nextView: NavView) {
     if (nextView === 'students') {
@@ -308,6 +393,16 @@ export default function App() {
     { id: 'reminders', label: 'תזכורות', count: String(openRemindersCount), icon: Bell },
     { id: 'calls', label: 'שיחות אחרונות', count: String(calls.length), icon: MessageCircle },
     { id: 'shluchim', label: 'שלוחים', count: String(visibleShluchim.length), icon: UserCheck },
+    ...(isAdmin
+      ? [
+          {
+            id: 'backups' as NavView,
+            label: 'גיבוי ושחזור',
+            count: String(cloudBackups.length),
+            icon: History,
+          },
+        ]
+      : []),
   ];
 
   const viewTitle =
@@ -315,7 +410,9 @@ export default function App() {
       ? 'תזכורות למעקב'
       : activeView === 'calls'
         ? 'שיחות אחרונות'
-        : 'שלוחים';
+        : activeView === 'backups'
+          ? 'גיבוי ושחזור'
+          : 'שלוחים';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f9fa] text-[#1f1f1f]">
@@ -375,10 +472,23 @@ export default function App() {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute left-0 top-full mt-2 w-44 bg-white border border-[#dadce0] rounded-xl shadow-lg py-1.5 z-50">
+                <div className="absolute left-0 top-full mt-2 w-48 bg-white border border-[#dadce0] rounded-xl shadow-lg py-1.5 z-50">
                   <div className="px-3.5 py-2 border-b border-[#e8eaed] text-xs text-[#5f6368] truncate">
                     {currentUserName || firstName}
                   </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        navigateToView('backups');
+                      }}
+                      className="w-full px-3.5 py-2 text-xs sm:text-sm font-medium text-[#1f1f1f] hover:bg-[#f1f3f4] flex items-center gap-2 transition-colors"
+                    >
+                      <History className="w-4 h-4 shrink-0 text-[#1a73e8]" />
+                      <span>גיבוי ושחזור</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -590,6 +700,18 @@ export default function App() {
               calls={calls}
               notes={notes}
               isAdmin={isAdmin}
+            />
+          )}
+
+          {!selectedStudent && isAdmin && user && activeView === 'backups' && (
+            <BackupsView
+              cloudBackups={cloudBackups}
+              calls={calls}
+              notes={notes}
+              reminders={reminders}
+              currentUserUid={user.uid}
+              currentUserName={currentUserName || 'מנהל'}
+              backupsRulesPending={backupsRulesPending}
             />
           )}
         </main>

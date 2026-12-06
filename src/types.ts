@@ -60,4 +60,61 @@ export interface Reminder {
   updatedAt?: unknown;
 }
 
-export type NavView = 'students' | 'reminders' | 'calls' | 'shluchim';
+export type BackupReason = 'daily_0001' | 'auto_change' | 'manual' | 'pre_restore';
+
+export interface BackupCallItem {
+  id: string;
+  studentId: string;
+  studentName: string;
+  shaliachUid: string;
+  shaliachName: string;
+  callDate: string;
+  summary: string;
+}
+
+export interface BackupNoteItem {
+  id: string;
+  studentId: string;
+  studentName: string;
+  content: string;
+  pinned: boolean;
+  authorUid: string;
+  authorName: string;
+}
+
+export interface BackupReminderItem {
+  id: string;
+  studentId: string;
+  studentName: string;
+  title: string;
+  dueDate: string;
+  status: 'open' | 'done';
+  assignedUid: string;
+  assignedName: string;
+  createdByUid: string;
+  createdByName: string;
+}
+
+export interface BackupPayload {
+  reminders: BackupReminderItem[];
+  calls: BackupCallItem[];
+  notes: BackupNoteItem[];
+}
+
+export interface BackupSnapshot {
+  id: string;
+  reason: BackupReason;
+  label: string;
+  backupDate: string;
+  createdByUid: string;
+  createdByName: string;
+  remindersCount: number;
+  callsCount: number;
+  notesCount: number;
+  payloadJson: string;
+  createdAtMs?: number;
+  createdAt?: unknown;
+  source?: 'cloud' | 'local';
+}
+
+export type NavView = 'students' | 'reminders' | 'calls' | 'shluchim' | 'backups';

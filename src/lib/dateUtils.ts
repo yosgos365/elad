@@ -158,3 +158,82 @@ export function isOverdue(dueDate: string): boolean {
 export function isDueToday(dueDate: string): boolean {
   return dueDate === todayIsoDate();
 }
+
+export function getIsraelDateTimeParts(date = new Date()): {
+  dateStr: string;
+  hour: number;
+  minute: number;
+} {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jerusalem',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value || '';
+    const year = get('year');
+    const month = get('month');
+    const day = get('day');
+    const hourRaw = Number(get('hour'));
+    const hour = hourRaw === 24 ? 0 : hourRaw;
+    const minute = Number(get('minute'));
+
+    if (year && month && day) {
+      return {
+        dateStr: `${year}-${month}-${day}`,
+        hour: Number.isNaN(hour) ? date.getHours() : hour,
+        minute: Number.isNaN(minute) ? date.getMinutes() : minute,
+      };
+    }
+  } catch {
+    // Fallback to local clock
+  }
+
+  return {
+    dateStr: todayIsoDate(),
+    hour: date.getHours(),
+    minute: date.getMinutes(),
+  };
+}
+
+export function formatBackupTimestamp(
+  createdAt: unknown,
+  createdAtMs?: number,
+  fallbackIsoDate?: string
+): string {
+  let ms: number | null =
+    typeof createdAtMs === 'number' && Number.isFinite(createdAtMs)
+      ? createdAtMs
+      : null;
+
+  if (ms === null && createdAt && typeof createdAt === 'object') {
+    const maybeTs = createdAt as { toMillis?: () => number; seconds?: number };
+    if (typeof maybeTs.toMillis === 'function') {
+      ms = maybeTs.toMillis();
+    } else if (typeof maybeTs.seconds === 'number') {
+      ms = maybeTs.seconds * 1000;
+    }
+  }
+
+  if (ms !== null) {
+    const dt = new Date(ms);
+    const { dateStr, hour, minute } = getIsraelDateTimeParts(dt);
+    const hebrewDate = formatDisplayDate(dateStr);
+    const hh = String(hour).padStart(2, '0');
+    const mm = String(minute).padStart(2, '0');
+    return `${hebrewDate} · ${hh}:${mm}`;
+  }
+
+  if (fallbackIsoDate && /^\d{4}-\d{2}-\d{2}$/.test(fallbackIsoDate)) {
+    return formatDisplayDate(fallbackIsoDate);
+  }
+
+  return '';
+}
+

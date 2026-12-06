@@ -6,6 +6,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { recordPreChangeBackup } from './backupService';
 
 function makeDocId(prefix: string): string {
   const rand =
@@ -23,6 +24,7 @@ export async function createCallLog(params: {
   callDate: string;
   summary: string;
 }): Promise<void> {
+  await recordPreChangeBackup(`לפני הוספת שיחה (${params.studentName})`);
   const id = makeDocId('call');
   const path = `calls/${id}`;
   try {
@@ -47,6 +49,7 @@ export async function updateCallLog(params: {
   callDate: string;
   summary: string;
 }): Promise<void> {
+  await recordPreChangeBackup('לפני עריכת שיחה');
   const path = `calls/${params.callId}`;
   try {
     await updateDoc(doc(db, 'calls', params.callId), {
@@ -60,6 +63,7 @@ export async function updateCallLog(params: {
 }
 
 export async function removeCallLog(callId: string): Promise<void> {
+  await recordPreChangeBackup('לפני מחיקת שיחה');
   const path = `calls/${callId}`;
   try {
     await deleteDoc(doc(db, 'calls', callId));
@@ -76,6 +80,7 @@ export async function createStudentNote(params: {
   authorUid: string;
   authorName: string;
 }): Promise<void> {
+  await recordPreChangeBackup(`לפני הוספת מידע חשוב (${params.studentName})`);
   const id = makeDocId('note');
   const path = `notes/${id}`;
   try {
@@ -100,6 +105,7 @@ export async function updateStudentNote(params: {
   content: string;
   pinned: boolean;
 }): Promise<void> {
+  await recordPreChangeBackup('לפני עריכת מידע חשוב');
   const path = `notes/${params.noteId}`;
   try {
     await updateDoc(doc(db, 'notes', params.noteId), {
@@ -113,6 +119,7 @@ export async function updateStudentNote(params: {
 }
 
 export async function removeStudentNote(noteId: string): Promise<void> {
+  await recordPreChangeBackup('לפני מחיקת מידע חשוב');
   const path = `notes/${noteId}`;
   try {
     await deleteDoc(doc(db, 'notes', noteId));
@@ -131,6 +138,7 @@ export async function createReminder(params: {
   createdByUid: string;
   createdByName: string;
 }): Promise<void> {
+  await recordPreChangeBackup(`לפני הוספת תזכורת (${params.studentName})`);
   const id = makeDocId('rem');
   const path = `reminders/${id}`;
   try {
@@ -157,6 +165,9 @@ export async function toggleReminderStatus(
   reminderId: string,
   nextStatus: 'open' | 'done'
 ): Promise<void> {
+  await recordPreChangeBackup(
+    nextStatus === 'done' ? 'לפני סימון תזכורת כבוצעה' : 'לפני ביטול אישור תזכורת'
+  );
   const path = `reminders/${reminderId}`;
   try {
     await updateDoc(doc(db, 'reminders', reminderId), {
@@ -169,6 +180,7 @@ export async function toggleReminderStatus(
 }
 
 export async function removeReminder(reminderId: string): Promise<void> {
+  await recordPreChangeBackup('לפני מחיקת תזכורת');
   const path = `reminders/${reminderId}`;
   try {
     await deleteDoc(doc(db, 'reminders', reminderId));
