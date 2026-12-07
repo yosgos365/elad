@@ -64,7 +64,7 @@ service cloud.firestore {
         && data.shaliachName is string && data.shaliachName.size() >= 1 && data.shaliachName.size() <= 80
         && isValidDateStr(data.callDate)
         && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2000
-        && data.isPublicViewable == true
+        && data.isPublicViewable is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -78,7 +78,7 @@ service cloud.firestore {
         && data.pinned is bool
         && isValidId(data.authorUid)
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
-        && data.isPublicViewable == true
+        && data.isPublicViewable is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -95,7 +95,7 @@ service cloud.firestore {
         && data.assignedName is string && data.assignedName.size() >= 1 && data.assignedName.size() <= 80
         && isValidId(data.createdByUid)
         && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80
-        && data.isPublicViewable == true
+        && data.isPublicViewable is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -122,8 +122,8 @@ service cloud.firestore {
     }
 
     match /shluchim/{uid} {
-      allow get: if isValidId(uid) && resource.data.isPublicViewable == true;
-      allow list: if resource.data.isPublicViewable == true;
+      allow get: if isSignedIn() && isValidId(uid) && (resource.data.isPublicViewable == true || uid == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.isPublicViewable == true;
       allow create: if isSignedIn()
         && isValidId(uid)
         && uid == request.auth.uid
@@ -142,8 +142,8 @@ service cloud.firestore {
     }
 
     match /calls/{callId} {
-      allow get: if isValidId(callId) && resource.data.isPublicViewable == true;
-      allow list: if resource.data.isPublicViewable == true;
+      allow get: if isSignedIn() && isValidId(callId) && (resource.data.isPublicViewable == true || resource.data.shaliachUid == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.isPublicViewable == true || resource.data.shaliachUid == request.auth.uid);
       allow create: if isActiveShaliach()
         && isValidId(callId)
         && isValidCall(incoming())
@@ -153,27 +153,22 @@ service cloud.firestore {
       allow update: if isActiveShaliach()
         && isValidId(callId)
         && isValidCall(incoming())
-        && (existing().shaliachUid == request.auth.uid || isAdmin())
+        && (existing().shaliachUid == request.auth.uid || (existing().isPublicViewable == true && isAdmin()))
         && incoming().updatedAt == request.time
-        && (
-          isAdmin()
-          || (
-            incoming().shaliachUid == existing().shaliachUid
-            && incoming().shaliachName == existing().shaliachName
-            && incoming().studentId == existing().studentId
-            && incoming().studentName == existing().studentName
-            && incoming().createdAt == existing().createdAt
-            && incoming().diff(existing()).affectedKeys().hasOnly(['callDate', 'summary', 'updatedAt'])
-          )
-        );
+        && incoming().shaliachUid == existing().shaliachUid
+        && incoming().shaliachName == existing().shaliachName
+        && incoming().studentId == existing().studentId
+        && incoming().studentName == existing().studentName
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['callDate', 'summary', 'isPublicViewable', 'updatedAt']);
       allow delete: if isActiveShaliach()
         && isValidId(callId)
-        && (existing().shaliachUid == request.auth.uid || isAdmin());
+        && (existing().shaliachUid == request.auth.uid || (existing().isPublicViewable == true && isAdmin()));
     }
 
     match /notes/{noteId} {
-      allow get: if isValidId(noteId) && resource.data.isPublicViewable == true;
-      allow list: if resource.data.isPublicViewable == true;
+      allow get: if isSignedIn() && isValidId(noteId) && (resource.data.isPublicViewable == true || resource.data.authorUid == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.isPublicViewable == true || resource.data.authorUid == request.auth.uid);
       allow create: if isActiveShaliach()
         && isValidId(noteId)
         && isValidNote(incoming())
@@ -184,25 +179,34 @@ service cloud.firestore {
         && isValidId(noteId)
         && isValidNote(incoming())
         && incoming().updatedAt == request.time
+        && incoming().authorUid == existing().authorUid
+        && incoming().authorName == existing().authorName
+        && incoming().studentId == existing().studentId
+        && incoming().studentName == existing().studentName
+        && incoming().createdAt == existing().createdAt
         && (
-          isAdmin()
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'isPublicViewable', 'updatedAt'])
+          )
           || (
-            incoming().authorUid == existing().authorUid
-            && incoming().authorName == existing().authorName
-            && incoming().studentId == existing().studentId
-            && incoming().studentName == existing().studentName
-            && incoming().createdAt == existing().createdAt
+            existing().isPublicViewable == true
+            && isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'isPublicViewable', 'updatedAt'])
+          )
+          || (
+            existing().isPublicViewable == true
             && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'updatedAt'])
           )
         );
       allow delete: if isActiveShaliach()
         && isValidId(noteId)
-        && (existing().authorUid == request.auth.uid || isAdmin());
+        && (existing().authorUid == request.auth.uid || (existing().isPublicViewable == true && isAdmin()));
     }
 
     match /reminders/{reminderId} {
-      allow get: if isValidId(reminderId) && resource.data.isPublicViewable == true;
-      allow list: if resource.data.isPublicViewable == true;
+      allow get: if isSignedIn() && isValidId(reminderId) && (resource.data.isPublicViewable == true || resource.data.createdByUid == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.isPublicViewable == true || resource.data.createdByUid == request.auth.uid);
       allow create: if isActiveShaliach()
         && isValidId(reminderId)
         && isValidReminder(incoming())
@@ -214,19 +218,28 @@ service cloud.firestore {
         && isValidId(reminderId)
         && isValidReminder(incoming())
         && incoming().updatedAt == request.time
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByName == existing().createdByName
+        && incoming().studentId == existing().studentId
+        && incoming().studentName == existing().studentName
+        && incoming().createdAt == existing().createdAt
         && (
-          isAdmin()
+          (
+            existing().createdByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'dueDate', 'assignedUid', 'assignedName', 'isPublicViewable', 'updatedAt'])
+          )
           || (
-            incoming().createdByUid == existing().createdByUid
-            && incoming().createdByName == existing().createdByName
-            && incoming().studentId == existing().studentId
-            && incoming().studentName == existing().studentName
-            && incoming().createdAt == existing().createdAt
+            existing().isPublicViewable == true
+            && isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'dueDate', 'assignedUid', 'assignedName', 'isPublicViewable', 'updatedAt'])
+          )
+          || (
+            existing().isPublicViewable == true
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
               || (
                 existing().status == 'open'
-                && (existing().createdByUid == request.auth.uid || existing().assignedUid == request.auth.uid)
+                && existing().assignedUid == request.auth.uid
                 && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'assignedUid', 'assignedName', 'updatedAt'])
               )
             )
@@ -234,7 +247,7 @@ service cloud.firestore {
         );
       allow delete: if isActiveShaliach()
         && isValidId(reminderId)
-        && (existing().createdByUid == request.auth.uid || existing().assignedUid == request.auth.uid || isAdmin());
+        && (existing().createdByUid == request.auth.uid || (existing().isPublicViewable == true && (existing().assignedUid == request.auth.uid || isAdmin())));
     }
 
     match /backups/{backupId} {

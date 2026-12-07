@@ -1,15 +1,23 @@
 import { useMemo, useState } from 'react';
-import { Check, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Globe, Lock, RotateCcw, Trash2 } from 'lucide-react';
 import { STUDENTS } from '../data/students';
 import { formatDisplayDate, isDueToday, isOverdue } from '../lib/dateUtils';
-import { removeReminder, toggleReminderStatus } from '../lib/firestoreActions';
+import {
+  removeReminder,
+  toggleReminderStatus,
+  updateReminderVisibility,
+} from '../lib/firestoreActions';
 import type { Reminder, Student } from '../types';
+import { AuthRequiredCard } from './AuthRequiredCard';
 
 interface RemindersViewProps {
   reminders: Reminder[];
   currentUserUid: string | null;
   canEdit: boolean;
+  authReady: boolean;
+  isAuthenticated: boolean;
   isAdmin: boolean;
+  onOpenAuth: () => void;
   onSelectStudent: (student: Student) => void;
 }
 
@@ -19,7 +27,10 @@ export function RemindersView({
   reminders,
   currentUserUid,
   canEdit,
+  authReady,
+  isAuthenticated,
   isAdmin,
+  onOpenAuth,
   onSelectStudent,
 }: RemindersViewProps) {
   const [filter, setFilter] = useState<RemFilter>('all');
@@ -65,6 +76,24 @@ export function RemindersView({
       });
     }
     await toggleReminderStatus(rem.id, nextStatus);
+  }
+
+  if (!authReady) {
+    return (
+      <div className="bg-white border border-[#dadce0] rounded-2xl p-6 space-y-3 animate-pulse">
+        <div className="h-4 bg-[#f1f3f4] rounded w-40" />
+        <div className="h-4 bg-[#f1f3f4] rounded w-64" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <AuthRequiredCard
+        title="רשימת התזכורות זמינה למשתמשים מחוברים בלבד"
+        onOpenAuth={onOpenAuth}
+      />
+    );
   }
 
   return (
@@ -143,10 +172,13 @@ export function RemindersView({
               const student = studentById.get(rem.studentId);
               const overdue = rem.status === 'open' && isOverdue(rem.dueDate);
               const dueToday = rem.status === 'open' && isDueToday(rem.dueDate);
+              const isPrivate = rem.isPublicViewable === false;
+              const isCreator = rem.createdByUid === currentUserUid;
+              const canToggleVisibility =
+                canEdit && (isCreator || (!isPrivate && isAdmin));
               const canDelete =
-                rem.createdByUid === currentUserUid ||
-                rem.assignedUid === currentUserUid ||
-                isAdmin;
+                isCreator ||
+                (!isPrivate && (rem.assignedUid === currentUserUid || isAdmin));
 
               return (
                 <div
@@ -188,6 +220,15 @@ export function RemindersView({
                             <span aria-hidden="true">·</span>
                           </>
                         )}
+                        {isPrivate && (
+                          <>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f1f3f4] text-[#444746] text-[11px] font-medium">
+                              <Lock className="w-3 h-3" />
+                              <span>פרטי</span>
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         {student ? (
                           <button
                             type="button"
@@ -218,6 +259,23 @@ export function RemindersView({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {canToggleVisibility && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateReminderVisibility(rem.id, isPrivate)
+                        }
+                        title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
+                        aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
+                        className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors shrink-0"
+                      >
+                        {isPrivate ? (
+                          <Lock className="w-4 h-4" />
+                        ) : (
+                          <Globe className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
                     {canEdit && rem.status === 'done' && (
                       <button
                         type="button"

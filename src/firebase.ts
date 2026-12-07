@@ -1,5 +1,13 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -20,7 +28,16 @@ export const db = useDefaultDb
       { experimentalForceLongPolling: true },
       firebaseConfig.firestoreDatabaseId
     );
-export const auth = getAuth(app);
+export const auth: Auth = (() => {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+})();
 export const googleProvider = new GoogleAuthProvider();
 
 export const ADMIN_EMAIL = 'yossigoshen770@gmail.com';

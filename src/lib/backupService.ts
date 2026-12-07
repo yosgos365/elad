@@ -66,6 +66,7 @@ export function serializeBackupPayload(
     shaliachName: c.shaliachName,
     callDate: c.callDate,
     summary: c.summary,
+    isPublicViewable: c.isPublicViewable !== false,
   }));
 
   const cleanNotes: BackupNoteItem[] = notes.map((n) => ({
@@ -76,6 +77,7 @@ export function serializeBackupPayload(
     pinned: Boolean(n.pinned),
     authorUid: n.authorUid,
     authorName: n.authorName,
+    isPublicViewable: n.isPublicViewable !== false,
   }));
 
   const cleanReminders: BackupReminderItem[] = reminders.map((r) => ({
@@ -89,6 +91,7 @@ export function serializeBackupPayload(
     assignedName: r.assignedName,
     createdByUid: r.createdByUid,
     createdByName: r.createdByName,
+    isPublicViewable: r.isPublicViewable !== false,
   }));
 
   return {
@@ -308,7 +311,7 @@ export async function restoreBackupSnapshot(params: {
         assignedName: r.assignedName.trim().slice(0, 80),
         createdByUid: r.createdByUid.slice(0, 128),
         createdByName: r.createdByName.trim().slice(0, 80),
-        isPublicViewable: true,
+        isPublicViewable: r.isPublicViewable !== false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       },
@@ -333,7 +336,7 @@ export async function restoreBackupSnapshot(params: {
         shaliachName: c.shaliachName.trim().slice(0, 80),
         callDate: c.callDate.slice(0, 10),
         summary: c.summary.trim().slice(0, 2000),
-        isPublicViewable: true,
+        isPublicViewable: c.isPublicViewable !== false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       },
@@ -358,7 +361,7 @@ export async function restoreBackupSnapshot(params: {
         pinned: Boolean(n.pinned),
         authorUid: n.authorUid.slice(0, 128),
         authorName: n.authorName.trim().slice(0, 80),
-        isPublicViewable: true,
+        isPublicViewable: n.isPublicViewable !== false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       },

@@ -1,5 +1,8 @@
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
+  indexedDBLocalPersistence,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -80,10 +83,23 @@ async function createShaliachProfile(params: {
   }
 }
 
+async function ensureLocalPersistence(): Promise<void> {
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Fallback to active Auth persistence
+    }
+  }
+}
+
 export async function registerShaliach(params: {
   username: string;
   password: string;
 }): Promise<User> {
+  await ensureLocalPersistence();
   const cleanUsername = params.username.trim();
   const email = encodeUsernameToEmail(cleanUsername);
   const credential = await createUserWithEmailAndPassword(auth, email, params.password);
@@ -105,6 +121,7 @@ export async function loginShaliach(params: {
   username: string;
   password: string;
 }): Promise<User> {
+  await ensureLocalPersistence();
   const cleanUsername = params.username.trim();
   const email = encodeUsernameToEmail(cleanUsername);
   const credential = await signInWithEmailAndPassword(auth, email, params.password);
@@ -151,6 +168,7 @@ export async function loginShaliach(params: {
 }
 
 export async function loginWithGoogle(): Promise<User> {
+  await ensureLocalPersistence();
   const credential = await signInWithPopup(auth, googleProvider);
   const { user } = credential;
 

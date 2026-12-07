@@ -1,15 +1,45 @@
-import { Trash2 } from 'lucide-react';
+import { Lock, Trash2 } from 'lucide-react';
 import { removeShaliachAdmin } from '../lib/firestoreActions';
 import type { CallLog, ShaliachProfile, StudentNote } from '../types';
+import { AuthRequiredCard } from './AuthRequiredCard';
 
 interface ShluchimViewProps {
   shluchim: ShaliachProfile[];
   calls: CallLog[];
   notes: StudentNote[];
+  authReady: boolean;
+  isAuthenticated: boolean;
   isAdmin: boolean;
+  onOpenAuth: () => void;
 }
 
-export function ShluchimView({ shluchim, calls, notes, isAdmin }: ShluchimViewProps) {
+export function ShluchimView({
+  shluchim,
+  calls,
+  notes,
+  authReady,
+  isAuthenticated,
+  isAdmin,
+  onOpenAuth,
+}: ShluchimViewProps) {
+  if (!authReady) {
+    return (
+      <div className="bg-white border border-[#dadce0] rounded-2xl p-6 space-y-3 animate-pulse">
+        <div className="h-4 bg-[#f1f3f4] rounded w-40" />
+        <div className="h-4 bg-[#f1f3f4] rounded w-64" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <AuthRequiredCard
+        title="רשימת השלוחים זמינה למשתמשים מחוברים בלבד"
+        onOpenAuth={onOpenAuth}
+      />
+    );
+  }
+
   return (
     <div className="bg-white border border-[#dadce0] rounded-2xl overflow-hidden">
       {shluchim.length === 0 ? (
@@ -39,6 +69,15 @@ export function ShluchimView({ shluchim, calls, notes, isAdmin }: ShluchimViewPr
                       <span>{callsCount} שיחות</span>
                       <span aria-hidden="true">·</span>
                       <span>{notesCount} הערות</span>
+                      {shaliach.isPublicViewable === false && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            <span>פרטי</span>
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

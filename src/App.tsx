@@ -99,7 +99,9 @@ export default function App() {
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, (u) => {
+      if (!active) return;
       setUser(u);
       setAuthReady(true);
       if (!u) {
@@ -107,13 +109,42 @@ export default function App() {
         return;
       }
       void getDoc(doc(db, 'admins', u.uid))
-        .then((snap) => setIsAdminDoc(snap.exists()))
-        .catch(() => setIsAdminDoc(false));
+        .then((snap) => {
+          if (active) setIsAdminDoc(snap.exists());
+        })
+        .catch(() => {
+          if (active) setIsAdminDoc(false);
+        });
     });
-    return unsub;
+
+    void auth.authStateReady().then(() => {
+      if (!active) return;
+      setUser(auth.currentUser);
+      setAuthReady(true);
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
+    if (!authReady) return;
+
+    if (!user) {
+      setShluchim([]);
+      setCalls([]);
+      setNotes([]);
+      setReminders([]);
+      setRulesPending(false);
+      setDataLoading(false);
+      return;
+    }
+
+    setDataLoading(true);
+    const uid = user.uid;
+
     const onSnapshotPermissionError = (err: unknown, path: string) => {
       setDataLoading(false);
       const msg = err instanceof Error ? err.message : String(err);
@@ -147,69 +178,139 @@ export default function App() {
       (err) => onSnapshotPermissionError(err, 'shluchim')
     );
 
-    const callsQuery = query(
-      collection(db, 'calls'),
-      where('isPublicViewable', '==', true),
-      limit(300)
-    );
-    const unsubCalls = onSnapshot(
-      callsQuery,
+    const publicCallsMap = new Map<string, CallLog>();
+    const myCallsMap = new Map<string, CallLog>();
+    const syncCalls = () => {
+      const merged = new Map<string, CallLog>(publicCallsMap);
+      for (const [id, item] of myCallsMap) merged.set(id, item);
+      setCalls(Array.from(merged.values()));
+    };
+
+    const unsubPublicCalls = onSnapshot(
+      query(
+        collection(db, 'calls'),
+        where('isPublicViewable', '==', true),
+        limit(300)
+      ),
       (snap) => {
         setRulesPending(false);
-        setCalls(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<CallLog, 'id'>),
-          }))
-        );
+        publicCallsMap.clear();
+        for (const d of snap.docs) {
+          publicCallsMap.set(d.id, { id: d.id, ...(d.data() as Omit<CallLog, 'id'>) });
+        }
+        syncCalls();
         setDataLoading(false);
       },
       (err) => onSnapshotPermissionError(err, 'calls')
     );
 
-    const notesQuery = query(
-      collection(db, 'notes'),
-      where('isPublicViewable', '==', true),
-      limit(300)
-    );
-    const unsubNotes = onSnapshot(
-      notesQuery,
+    const unsubMyCalls = onSnapshot(
+      query(
+        collection(db, 'calls'),
+        where('shaliachUid', '==', uid),
+        limit(300)
+      ),
       (snap) => {
-        setNotes(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<StudentNote, 'id'>),
-          }))
-        );
+        setRulesPending(false);
+        myCallsMap.clear();
+        for (const d of snap.docs) {
+          myCallsMap.set(d.id, { id: d.id, ...(d.data() as Omit<CallLog, 'id'>) });
+        }
+        syncCalls();
+      },
+      (err) => onSnapshotPermissionError(err, 'calls_mine')
+    );
+
+    const publicNotesMap = new Map<string, StudentNote>();
+    const myNotesMap = new Map<string, StudentNote>();
+    const syncNotes = () => {
+      const merged = new Map<string, StudentNote>(publicNotesMap);
+      for (const [id, item] of myNotesMap) merged.set(id, item);
+      setNotes(Array.from(merged.values()));
+    };
+
+    const unsubPublicNotes = onSnapshot(
+      query(
+        collection(db, 'notes'),
+        where('isPublicViewable', '==', true),
+        limit(300)
+      ),
+      (snap) => {
+        publicNotesMap.clear();
+        for (const d of snap.docs) {
+          publicNotesMap.set(d.id, { id: d.id, ...(d.data() as Omit<StudentNote, 'id'>) });
+        }
+        syncNotes();
       },
       (err) => onSnapshotPermissionError(err, 'notes')
     );
 
-    const remindersQuery = query(
-      collection(db, 'reminders'),
-      where('isPublicViewable', '==', true),
-      limit(300)
-    );
-    const unsubReminders = onSnapshot(
-      remindersQuery,
+    const unsubMyNotes = onSnapshot(
+      query(
+        collection(db, 'notes'),
+        where('authorUid', '==', uid),
+        limit(300)
+      ),
       (snap) => {
-        setReminders(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<Reminder, 'id'>),
-          }))
-        );
+        myNotesMap.clear();
+        for (const d of snap.docs) {
+          myNotesMap.set(d.id, { id: d.id, ...(d.data() as Omit<StudentNote, 'id'>) });
+        }
+        syncNotes();
+      },
+      (err) => onSnapshotPermissionError(err, 'notes_mine')
+    );
+
+    const publicRemindersMap = new Map<string, Reminder>();
+    const myRemindersMap = new Map<string, Reminder>();
+    const syncReminders = () => {
+      const merged = new Map<string, Reminder>(publicRemindersMap);
+      for (const [id, item] of myRemindersMap) merged.set(id, item);
+      setReminders(Array.from(merged.values()));
+    };
+
+    const unsubPublicReminders = onSnapshot(
+      query(
+        collection(db, 'reminders'),
+        where('isPublicViewable', '==', true),
+        limit(300)
+      ),
+      (snap) => {
+        publicRemindersMap.clear();
+        for (const d of snap.docs) {
+          publicRemindersMap.set(d.id, { id: d.id, ...(d.data() as Omit<Reminder, 'id'>) });
+        }
+        syncReminders();
       },
       (err) => onSnapshotPermissionError(err, 'reminders')
     );
 
+    const unsubMyReminders = onSnapshot(
+      query(
+        collection(db, 'reminders'),
+        where('createdByUid', '==', uid),
+        limit(300)
+      ),
+      (snap) => {
+        myRemindersMap.clear();
+        for (const d of snap.docs) {
+          myRemindersMap.set(d.id, { id: d.id, ...(d.data() as Omit<Reminder, 'id'>) });
+        }
+        syncReminders();
+      },
+      (err) => onSnapshotPermissionError(err, 'reminders_mine')
+    );
+
     return () => {
       unsubShluchim();
-      unsubCalls();
-      unsubNotes();
-      unsubReminders();
+      unsubPublicCalls();
+      unsubMyCalls();
+      unsubPublicNotes();
+      unsubMyNotes();
+      unsubPublicReminders();
+      unsubMyReminders();
     };
-  }, []);
+  }, [authReady, user?.uid]);
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -390,9 +491,9 @@ export default function App() {
     icon: typeof Users;
   }[] = [
     { id: 'students', label: 'בחורים', count: String(STUDENTS.length), icon: Users },
-    { id: 'reminders', label: 'תזכורות', count: String(openRemindersCount), icon: Bell },
-    { id: 'calls', label: 'שיחות אחרונות', count: String(calls.length), icon: MessageCircle },
-    { id: 'shluchim', label: 'שלוחים', count: String(visibleShluchim.length), icon: UserCheck },
+    { id: 'reminders', label: 'תזכורות', count: user ? String(openRemindersCount) : '', icon: Bell },
+    { id: 'calls', label: 'שיחות אחרונות', count: user ? String(calls.length) : '', icon: MessageCircle },
+    { id: 'shluchim', label: 'שלוחים', count: user ? String(visibleShluchim.length) : '', icon: UserCheck },
     ...(isAdmin
       ? [
           {
@@ -503,7 +604,7 @@ export default function App() {
                 </div>
               )}
             </div>
-          ) : (
+          ) : authReady ? (
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
@@ -512,6 +613,8 @@ export default function App() {
               <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>התחברות</span>
             </button>
+          ) : (
+            <div className="w-20 h-8" aria-hidden="true" />
           )}
         </div>
       </header>
@@ -645,6 +748,8 @@ export default function App() {
               currentUserUid={user?.uid ?? null}
               currentUserName={currentUserName}
               canEdit={canEdit}
+              authReady={authReady}
+              isAuthenticated={Boolean(user)}
               isAdmin={isAdmin}
               onClose={() => setSelectedStudentId(null)}
               onOpenAuth={() => setAuthModalOpen(true)}
@@ -661,6 +766,9 @@ export default function App() {
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 loading={dataLoading}
+                authReady={authReady}
+                isAuthenticated={Boolean(user)}
+                onOpenAuth={() => setAuthModalOpen(true)}
                 onSelectStudent={(s) => {
                   setSelectedStudentId(s.id);
                   window.scrollTo({ top: 0 });
@@ -674,7 +782,10 @@ export default function App() {
               reminders={reminders}
               currentUserUid={user?.uid ?? null}
               canEdit={canEdit}
+              authReady={authReady}
+              isAuthenticated={Boolean(user)}
               isAdmin={isAdmin}
+              onOpenAuth={() => setAuthModalOpen(true)}
               onSelectStudent={(s) => {
                 setSelectedStudentId(s.id);
                 window.scrollTo({ top: 0 });
@@ -687,6 +798,9 @@ export default function App() {
               calls={calls}
               shluchim={visibleShluchim}
               searchQuery={searchQuery}
+              authReady={authReady}
+              isAuthenticated={Boolean(user)}
+              onOpenAuth={() => setAuthModalOpen(true)}
               onSelectStudent={(s) => {
                 setSelectedStudentId(s.id);
                 window.scrollTo({ top: 0 });
@@ -699,7 +813,10 @@ export default function App() {
               shluchim={visibleShluchim}
               calls={calls}
               notes={notes}
+              authReady={authReady}
+              isAuthenticated={Boolean(user)}
               isAdmin={isAdmin}
+              onOpenAuth={() => setAuthModalOpen(true)}
             />
           )}
 

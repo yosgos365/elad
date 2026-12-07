@@ -70,6 +70,7 @@ export interface BackupCallItem {
   shaliachName: string;
   callDate: string;
   summary: string;
+  isPublicViewable?: boolean;
 }
 
 export interface BackupNoteItem {
@@ -80,6 +81,7 @@ export interface BackupNoteItem {
   pinned: boolean;
   authorUid: string;
   authorName: string;
+  isPublicViewable?: boolean;
 }
 
 export interface BackupReminderItem {
@@ -93,6 +95,7 @@ export interface BackupReminderItem {
   assignedName: string;
   createdByUid: string;
   createdByName: string;
+  isPublicViewable?: boolean;
 }
 
 export interface BackupPayload {

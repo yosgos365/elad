@@ -23,6 +23,7 @@ export async function createCallLog(params: {
   shaliachName: string;
   callDate: string;
   summary: string;
+  isPublicViewable: boolean;
 }): Promise<void> {
   await recordPreChangeBackup(`לפני הוספת שיחה (${params.studentName})`);
   const id = makeDocId('call');
@@ -35,7 +36,7 @@ export async function createCallLog(params: {
       shaliachName: params.shaliachName.trim().slice(0, 80),
       callDate: params.callDate.slice(0, 10),
       summary: params.summary.trim().slice(0, 2000),
-      isPublicViewable: true,
+      isPublicViewable: params.isPublicViewable,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -48,15 +49,20 @@ export async function updateCallLog(params: {
   callId: string;
   callDate: string;
   summary: string;
+  isPublicViewable?: boolean;
 }): Promise<void> {
   await recordPreChangeBackup('לפני עריכת שיחה');
   const path = `calls/${params.callId}`;
   try {
-    await updateDoc(doc(db, 'calls', params.callId), {
+    const patch: Record<string, unknown> = {
       callDate: params.callDate.slice(0, 10),
       summary: params.summary.trim().slice(0, 2000),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof params.isPublicViewable === 'boolean') {
+      patch.isPublicViewable = params.isPublicViewable;
+    }
+    await updateDoc(doc(db, 'calls', params.callId), patch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -79,6 +85,7 @@ export async function createStudentNote(params: {
   pinned: boolean;
   authorUid: string;
   authorName: string;
+  isPublicViewable: boolean;
 }): Promise<void> {
   await recordPreChangeBackup(`לפני הוספת מידע חשוב (${params.studentName})`);
   const id = makeDocId('note');
@@ -91,7 +98,7 @@ export async function createStudentNote(params: {
       pinned: params.pinned,
       authorUid: params.authorUid.slice(0, 128),
       authorName: params.authorName.trim().slice(0, 80),
-      isPublicViewable: true,
+      isPublicViewable: params.isPublicViewable,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -104,15 +111,20 @@ export async function updateStudentNote(params: {
   noteId: string;
   content: string;
   pinned: boolean;
+  isPublicViewable?: boolean;
 }): Promise<void> {
   await recordPreChangeBackup('לפני עריכת מידע חשוב');
   const path = `notes/${params.noteId}`;
   try {
-    await updateDoc(doc(db, 'notes', params.noteId), {
+    const patch: Record<string, unknown> = {
       content: params.content.trim().slice(0, 2000),
       pinned: params.pinned,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof params.isPublicViewable === 'boolean') {
+      patch.isPublicViewable = params.isPublicViewable;
+    }
+    await updateDoc(doc(db, 'notes', params.noteId), patch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -137,6 +149,7 @@ export async function createReminder(params: {
   assignedName: string;
   createdByUid: string;
   createdByName: string;
+  isPublicViewable: boolean;
 }): Promise<void> {
   await recordPreChangeBackup(`לפני הוספת תזכורת (${params.studentName})`);
   const id = makeDocId('rem');
@@ -152,7 +165,7 @@ export async function createReminder(params: {
       assignedName: params.assignedName.trim().slice(0, 80),
       createdByUid: params.createdByUid.slice(0, 128),
       createdByName: params.createdByName.trim().slice(0, 80),
-      isPublicViewable: true,
+      isPublicViewable: params.isPublicViewable,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -172,6 +185,24 @@ export async function toggleReminderStatus(
   try {
     await updateDoc(doc(db, 'reminders', reminderId), {
       status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateReminderVisibility(
+  reminderId: string,
+  isPublicViewable: boolean
+): Promise<void> {
+  await recordPreChangeBackup(
+    isPublicViewable ? 'לפני הפיכת תזכורת לציבורית' : 'לפני הפיכת תזכורת לפרטית'
+  );
+  const path = `reminders/${reminderId}`;
+  try {
+    await updateDoc(doc(db, 'reminders', reminderId), {
+      isPublicViewable,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

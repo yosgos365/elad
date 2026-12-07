@@ -3,6 +3,8 @@ import {
   Bell,
   Bookmark,
   Check,
+  Globe,
+  Lock,
   MessageCircle,
   Pencil,
   Pin,
@@ -20,9 +22,9 @@ import {
   removeStudentNote,
   toggleReminderStatus,
   updateCallLog,
+  updateReminderVisibility,
   updateStudentNote,
 } from '../lib/firestoreActions';
-import { HebrewDatePicker } from './HebrewDatePicker';
 import type {
   CallLog,
   Reminder,
@@ -30,6 +32,9 @@ import type {
   Student,
   StudentNote,
 } from '../types';
+import { AuthRequiredCard } from './AuthRequiredCard';
+import { HebrewDatePicker } from './HebrewDatePicker';
+import { VisibilitySelector } from './VisibilitySelector';
 
 interface StudentDrawerProps {
   student: Student | null;
@@ -40,6 +45,8 @@ interface StudentDrawerProps {
   currentUserUid: string | null;
   currentUserName: string | null;
   canEdit: boolean;
+  authReady: boolean;
+  isAuthenticated: boolean;
   isAdmin: boolean;
   onClose: () => void;
   onOpenAuth: () => void;
@@ -56,6 +63,8 @@ export function StudentDrawer({
   currentUserUid,
   currentUserName,
   canEdit,
+  authReady,
+  isAuthenticated,
   isAdmin,
   onOpenAuth,
 }: StudentDrawerProps) {
@@ -64,21 +73,26 @@ export function StudentDrawer({
   // Call form state
   const [callDate, setCallDate] = useState(todayIsoDate);
   const [callSummary, setCallSummary] = useState('');
+  const [callPublic, setCallPublic] = useState(true);
   const [editingCallId, setEditingCallId] = useState<string | null>(null);
   const [editCallDate, setEditCallDate] = useState('');
   const [editCallSummary, setEditCallSummary] = useState('');
+  const [editCallPublic, setEditCallPublic] = useState(true);
 
   // Note form state
   const [noteContent, setNoteContent] = useState('');
   const [notePinned, setNotePinned] = useState(true);
+  const [notePublic, setNotePublic] = useState(true);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editNoteContent, setEditNoteContent] = useState('');
   const [editNotePinned, setEditNotePinned] = useState(true);
+  const [editNotePublic, setEditNotePublic] = useState(true);
 
   // Reminder form state
   const [remTitle, setRemTitle] = useState('');
   const [remDueDate, setRemDueDate] = useState(todayIsoDate);
   const [remAssigneeUid, setRemAssigneeUid] = useState('');
+  const [remPublic, setRemPublic] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -119,6 +133,7 @@ export function StudentDrawer({
         shaliachName: currentUserName,
         callDate: callDate || todayIsoDate(),
         summary: callSummary,
+        isPublicViewable: callPublic,
       });
       setCallSummary('');
       setCallDate(todayIsoDate());
@@ -135,6 +150,7 @@ export function StudentDrawer({
         callId,
         callDate: editCallDate,
         summary: editCallSummary,
+        isPublicViewable: editCallPublic,
       });
       setEditingCallId(null);
     } finally {
@@ -154,6 +170,7 @@ export function StudentDrawer({
         pinned: notePinned,
         authorUid: currentUserUid,
         authorName: currentUserName,
+        isPublicViewable: notePublic,
       });
       setNoteContent('');
     } finally {
@@ -161,14 +178,18 @@ export function StudentDrawer({
     }
   }
 
-  async function handleSaveEditNote(noteId: string) {
+  async function handleSaveEditNote(note: StudentNote) {
     if (!editNoteContent.trim()) return;
+    const canChangeVisibility =
+      note.authorUid === currentUserUid ||
+      (note.isPublicViewable !== false && isAdmin);
     setSubmitting(true);
     try {
       await updateStudentNote({
-        noteId,
+        noteId: note.id,
         content: editNoteContent,
         pinned: editNotePinned,
+        ...(canChangeVisibility ? { isPublicViewable: editNotePublic } : {}),
       });
       setEditingNoteId(null);
     } finally {
@@ -179,7 +200,9 @@ export function StudentDrawer({
   async function handleAddReminder(e: FormEvent) {
     e.preventDefault();
     if (!student || !currentUserUid || !currentUserName || !remTitle.trim()) return;
-    const chosenShaliach = shluchim.find((s) => s.uid === remAssigneeUid);
+    const chosenShaliach = remPublic
+      ? shluchim.find((s) => s.uid === remAssigneeUid)
+      : undefined;
     const assignedUid = chosenShaliach ? chosenShaliach.uid : currentUserUid;
     const assignedName = chosenShaliach ? chosenShaliach.displayName : currentUserName;
 
@@ -194,6 +217,7 @@ export function StudentDrawer({
         assignedName,
         createdByUid: currentUserUid,
         createdByName: currentUserName,
+        isPublicViewable: remPublic,
       });
       setRemTitle('');
       setRemDueDate(todayIsoDate());
@@ -218,7 +242,7 @@ export function StudentDrawer({
             <span>{student.rabbanim}</span>
           </div>
         </div>
-        {!canEdit && (
+        {authReady && !isAuthenticated && (
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -231,48 +255,68 @@ export function StudentDrawer({
         )}
       </div>
 
-        <div className="px-4 sm:px-6 flex items-center border-b border-[#e8eaed] gap-5 sm:gap-6 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <button
-            type="button"
-            onClick={() => setTab('calls')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
-              tab === 'calls'
-                ? 'border-[#1a73e8] text-[#1a73e8]'
-                : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
-            }`}
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>שיחות</span>
+      <div className="px-4 sm:px-6 flex items-center border-b border-[#e8eaed] gap-5 sm:gap-6 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button
+          type="button"
+          onClick={() => setTab('calls')}
+          className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            tab === 'calls'
+              ? 'border-[#1a73e8] text-[#1a73e8]'
+              : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>שיחות</span>
+          {isAuthenticated && (
             <span className="tabular-nums text-xs">({studentCalls.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('notes')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
-              tab === 'notes'
-                ? 'border-[#1a73e8] text-[#1a73e8]'
-                : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
-            }`}
-          >
-            <Bookmark className="w-4 h-4" />
-            <span>מידע חשוב</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('notes')}
+          className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            tab === 'notes'
+              ? 'border-[#1a73e8] text-[#1a73e8]'
+              : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
+          }`}
+        >
+          <Bookmark className="w-4 h-4" />
+          <span>מידע חשוב</span>
+          {isAuthenticated && (
             <span className="tabular-nums text-xs">({studentNotes.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('reminders')}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
-              tab === 'reminders'
-                ? 'border-[#1a73e8] text-[#1a73e8]'
-                : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
-            }`}
-          >
-            <Bell className="w-4 h-4" />
-            <span>תזכורות</span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('reminders')}
+          className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 ${
+            tab === 'reminders'
+              ? 'border-[#1a73e8] text-[#1a73e8]'
+              : 'border-transparent text-[#5f6368] hover:text-[#1f1f1f]'
+          }`}
+        >
+          <Bell className="w-4 h-4" />
+          <span>תזכורות</span>
+          {isAuthenticated && (
             <span className="tabular-nums text-xs">({openRemindersCount})</span>
-          </button>
-        </div>
+          )}
+        </button>
+      </div>
 
+      {!authReady ? (
+        <div className="p-6 space-y-3 animate-pulse">
+          <div className="h-4 bg-[#f1f3f4] rounded w-40" />
+          <div className="h-4 bg-[#f1f3f4] rounded w-64" />
+        </div>
+      ) : !isAuthenticated ? (
+        <div className="p-5 sm:p-6">
+          <AuthRequiredCard
+            title="המידע של הבחור זמין למשתמשים מחוברים בלבד"
+            description="התחבר כדי לצפות בשיחות, במידע החשוב ובתזכורות או להוסיף תיעוד חדש."
+            onOpenAuth={onOpenAuth}
+          />
+        </div>
+      ) : (
         <div className="p-5 sm:p-6 space-y-5">
           {tab === 'calls' && (
             <>
@@ -303,7 +347,8 @@ export function StudentDrawer({
                     placeholder="מה דיברתם בשיחה?"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#dadce0] rounded-lg focus:outline-none focus:border-[#1a73e8] resize-y"
                   />
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <VisibilitySelector value={callPublic} onChange={setCallPublic} />
                     <button
                       type="submit"
                       disabled={submitting || !callSummary.trim()}
@@ -322,12 +367,14 @@ export function StudentDrawer({
               ) : (
                 <div className="divide-y divide-[#e8eaed]">
                   {studentCalls.map((call) => {
-                    const isOwner = call.shaliachUid === currentUserUid || isAdmin;
+                    const isPrivate = call.isPublicViewable === false;
+                    const isCreator = call.shaliachUid === currentUserUid;
+                    const isOwner = isCreator || (!isPrivate && isAdmin);
                     const isEditing = editingCallId === call.id;
                     return (
                       <div key={call.id} className="py-4 first:pt-0">
                         <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-2 text-xs text-[#5f6368]">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
                             <span className="font-medium text-[#1f1f1f]">
                               {call.shaliachName}
                             </span>
@@ -335,15 +382,45 @@ export function StudentDrawer({
                             <span className="tabular-nums">
                               {formatDisplayDate(call.callDate)}
                             </span>
+                            {isPrivate && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f1f3f4] text-[#444746] text-[11px] font-medium">
+                                  <Lock className="w-3 h-3" />
+                                  <span>פרטי</span>
+                                </span>
+                              </>
+                            )}
                           </div>
                           {canEdit && isOwner && !isEditing && (
                             <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateCallLog({
+                                    callId: call.id,
+                                    callDate: call.callDate,
+                                    summary: call.summary,
+                                    isPublicViewable: isPrivate,
+                                  })
+                                }
+                                title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
+                                aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
+                                className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
+                              >
+                                {isPrivate ? (
+                                  <Lock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Globe className="w-3.5 h-3.5" />
+                                )}
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setEditingCallId(call.id);
                                   setEditCallDate(call.callDate);
                                   setEditCallSummary(call.summary);
+                                  setEditCallPublic(call.isPublicViewable !== false);
                                 }}
                                 aria-label="ערוך"
                                 className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
@@ -374,22 +451,29 @@ export function StudentDrawer({
                               onChange={(e) => setEditCallSummary(e.target.value)}
                               className="w-full px-3 py-2 text-sm bg-white border border-[#dadce0] rounded-lg"
                             />
-                            <div className="flex items-center gap-2 justify-end">
-                              <button
-                                type="button"
-                                onClick={() => setEditingCallId(null)}
-                                className="px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:bg-[#f1f3f4] rounded-lg"
-                              >
-                                ביטול
-                              </button>
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => void handleSaveEditCall(call.id)}
-                                className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg"
-                              >
-                                שמור
-                              </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <VisibilitySelector
+                                value={editCallPublic}
+                                onChange={setEditCallPublic}
+                                compact
+                              />
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCallId(null)}
+                                  className="px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:bg-[#f1f3f4] rounded-lg"
+                                >
+                                  ביטול
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => void handleSaveEditCall(call.id)}
+                                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg"
+                                >
+                                  שמור
+                                </button>
+                              </div>
                             </div>
                           </div>
                         ) : (
@@ -421,16 +505,19 @@ export function StudentDrawer({
                     placeholder="מידע חשוב שחשוב שהשלוחים ידעו או יזכרו..."
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#dadce0] rounded-lg focus:outline-none focus:border-[#1a73e8] resize-y"
                   />
-                  <div className="flex items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 text-xs text-[#444746] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={notePinned}
-                        onChange={(e) => setNotePinned(e.target.checked)}
-                        className="rounded border-[#dadce0] text-[#1a73e8]"
-                      />
-                      <span>נעוץ בראש</span>
-                    </label>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-2 text-xs text-[#444746] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={notePinned}
+                          onChange={(e) => setNotePinned(e.target.checked)}
+                          className="rounded border-[#dadce0] text-[#1a73e8]"
+                        />
+                        <span>נעוץ בראש</span>
+                      </label>
+                      <VisibilitySelector value={notePublic} onChange={setNotePublic} />
+                    </div>
                     <button
                       type="submit"
                       disabled={submitting || !noteContent.trim()}
@@ -449,12 +536,15 @@ export function StudentDrawer({
               ) : (
                 <div className="divide-y divide-[#e8eaed]">
                   {studentNotes.map((note) => {
-                    const isOwner = note.authorUid === currentUserUid || isAdmin;
+                    const isPrivate = note.isPublicViewable === false;
+                    const isCreator = note.authorUid === currentUserUid;
+                    const canToggleVisibility = isCreator || (!isPrivate && isAdmin);
+                    const isOwner = isCreator || (!isPrivate && isAdmin);
                     const isEditing = editingNoteId === note.id;
                     return (
                       <div key={note.id} className="py-4 first:pt-0">
                         <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-2 text-xs text-[#5f6368]">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
                             {note.pinned && (
                               <Pin className="w-3.5 h-3.5 text-[#1a73e8]" />
                             )}
@@ -467,9 +557,40 @@ export function StudentDrawer({
                                 <span className="text-[#1a73e8]">נעוץ</span>
                               </>
                             )}
+                            {isPrivate && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f1f3f4] text-[#444746] text-[11px] font-medium">
+                                  <Lock className="w-3 h-3" />
+                                  <span>פרטי</span>
+                                </span>
+                              </>
+                            )}
                           </div>
                           {canEdit && !isEditing && (
                             <div className="flex items-center gap-1">
+                              {canToggleVisibility && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void updateStudentNote({
+                                      noteId: note.id,
+                                      content: note.content,
+                                      pinned: note.pinned,
+                                      isPublicViewable: isPrivate,
+                                    })
+                                  }
+                                  title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
+                                  aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
+                                  className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
+                                >
+                                  {isPrivate ? (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Globe className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
@@ -494,6 +615,7 @@ export function StudentDrawer({
                                   setEditingNoteId(note.id);
                                   setEditNoteContent(note.content);
                                   setEditNotePinned(note.pinned);
+                                  setEditNotePublic(note.isPublicViewable !== false);
                                 }}
                                 aria-label="ערוך"
                                 className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
@@ -522,22 +644,33 @@ export function StudentDrawer({
                               onChange={(e) => setEditNoteContent(e.target.value)}
                               className="w-full px-3 py-2 text-sm bg-white border border-[#dadce0] rounded-lg"
                             />
-                            <div className="flex items-center gap-2 justify-end">
-                              <button
-                                type="button"
-                                onClick={() => setEditingNoteId(null)}
-                                className="px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:bg-[#f1f3f4] rounded-lg"
-                              >
-                                ביטול
-                              </button>
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => void handleSaveEditNote(note.id)}
-                                className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg"
-                              >
-                                שמור
-                              </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              {canToggleVisibility ? (
+                                <VisibilitySelector
+                                  value={editNotePublic}
+                                  onChange={setEditNotePublic}
+                                  compact
+                                />
+                              ) : (
+                                <span />
+                              )}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingNoteId(null)}
+                                  className="px-3 py-1.5 text-xs font-medium text-[#5f6368] hover:bg-[#f1f3f4] rounded-lg"
+                                >
+                                  ביטול
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => void handleSaveEditNote(note)}
+                                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg"
+                                >
+                                  שמור
+                                </button>
+                              </div>
                             </div>
                           </div>
                         ) : (
@@ -590,27 +723,37 @@ export function StudentDrawer({
                       >
                         שליח אחראי
                       </label>
-                      <select
-                        id="rem-assignee"
-                        value={remAssigneeUid || currentUserUid || ''}
-                        onChange={(e) => setRemAssigneeUid(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm bg-white border border-[#dadce0] rounded-lg focus:outline-none focus:border-[#1a73e8]"
-                      >
-                        {shluchim.map((s) => (
-                          <option key={s.uid} value={s.uid}>
-                            {s.displayName}
-                          </option>
-                        ))}
-                        {currentUserUid &&
-                          !shluchim.some((s) => s.uid === currentUserUid) && (
-                            <option value={currentUserUid}>
-                              {currentUserName || 'אני'}
+                      {remPublic ? (
+                        <select
+                          id="rem-assignee"
+                          value={remAssigneeUid || currentUserUid || ''}
+                          onChange={(e) => setRemAssigneeUid(e.target.value)}
+                          className="w-full px-3 py-1.5 text-sm bg-white border border-[#dadce0] rounded-lg focus:outline-none focus:border-[#1a73e8]"
+                        >
+                          {shluchim.map((s) => (
+                            <option key={s.uid} value={s.uid}>
+                              {s.displayName}
                             </option>
-                          )}
-                      </select>
+                          ))}
+                          {currentUserUid &&
+                            !shluchim.some((s) => s.uid === currentUserUid) && (
+                              <option value={currentUserUid}>
+                                {currentUserName || 'אני'}
+                              </option>
+                            )}
+                        </select>
+                      ) : (
+                        <div
+                          id="rem-assignee"
+                          className="w-full px-3 py-1.5 text-sm bg-[#f1f3f4] border border-[#dadce0] rounded-lg text-[#5f6368] truncate"
+                        >
+                          {currentUserName || 'אני'} (פרטי)
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <VisibilitySelector value={remPublic} onChange={setRemPublic} />
                     <button
                       type="submit"
                       disabled={submitting || !remTitle.trim()}
@@ -630,100 +773,130 @@ export function StudentDrawer({
                 <div className="divide-y divide-[#e8eaed]">
                   {studentReminders.map((rem) => {
                     const overdue = rem.status === 'open' && isOverdue(rem.dueDate);
+                    const isPrivate = rem.isPublicViewable === false;
+                    const isCreator = rem.createdByUid === currentUserUid;
+                    const canToggleVisibility =
+                      canEdit && (isCreator || (!isPrivate && isAdmin));
                     const canDelete =
-                      rem.createdByUid === currentUserUid ||
-                      rem.assignedUid === currentUserUid ||
-                      isAdmin;
+                      isCreator ||
+                      (!isPrivate && (rem.assignedUid === currentUserUid || isAdmin));
                     return (
                       <div
                         key={rem.id}
                         className="py-3.5 first:pt-0 flex items-start justify-between gap-3"
                       >
                         <div className="flex items-start gap-3 min-w-0">
-                            <button
-                              type="button"
-                              disabled={!canEdit}
-                              onClick={() =>
-                                void toggleReminderStatus(
-                                  rem.id,
-                                  rem.status === 'open' ? 'done' : 'open'
-                                )
-                              }
-                              aria-label={
-                                rem.status === 'done' ? 'בטל אישור משימה' : 'סמן כבוצעה'
-                              }
-                              className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                          <button
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() =>
+                              void toggleReminderStatus(
+                                rem.id,
+                                rem.status === 'open' ? 'done' : 'open'
+                              )
+                            }
+                            aria-label={
+                              rem.status === 'done' ? 'בטל אישור משימה' : 'סמן כבוצעה'
+                            }
+                            className={`mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                              rem.status === 'done'
+                                ? 'bg-[#1e8e3e] border-[#1e8e3e] text-white'
+                                : canEdit
+                                  ? 'border-[#5f6368] hover:border-[#1a73e8]'
+                                  : 'border-[#dadce0] cursor-default'
+                            }`}
+                          >
+                            {rem.status === 'done' && <Check className="w-3.5 h-3.5" />}
+                          </button>
+                          <div className="min-w-0">
+                            <p
+                              className={`text-sm ${
                                 rem.status === 'done'
-                                  ? 'bg-[#1e8e3e] border-[#1e8e3e] text-white'
-                                  : canEdit
-                                    ? 'border-[#5f6368] hover:border-[#1a73e8]'
-                                    : 'border-[#dadce0] cursor-default'
+                                  ? 'line-through text-[#5f6368]'
+                                  : 'text-[#1f1f1f]'
                               }`}
                             >
-                              {rem.status === 'done' && <Check className="w-3.5 h-3.5" />}
-                            </button>
-                            <div className="min-w-0">
-                              <p
-                                className={`text-sm ${
-                                  rem.status === 'done'
-                                    ? 'line-through text-[#5f6368]'
-                                    : 'text-[#1f1f1f]'
+                              {rem.title}
+                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
+                              {rem.status === 'done' && (
+                                <>
+                                  <span className="font-medium text-[#137333]">
+                                    משימה זו בוצעה
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
+                              {isPrivate && (
+                                <>
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f1f3f4] text-[#444746] text-[11px] font-medium">
+                                    <Lock className="w-3 h-3" />
+                                    <span>פרטי</span>
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
+                              <span
+                                className={`tabular-nums ${
+                                  overdue ? 'text-[#d93025] font-medium' : ''
                                 }`}
                               >
-                                {rem.title}
-                              </p>
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#5f6368]">
-                                {rem.status === 'done' && (
-                                  <>
-                                    <span className="font-medium text-[#137333]">
-                                      משימה זו בוצעה
-                                    </span>
-                                    <span aria-hidden="true">·</span>
-                                  </>
-                                )}
-                                <span
-                                  className={`tabular-nums ${
-                                    overdue ? 'text-[#d93025] font-medium' : ''
-                                  }`}
-                                >
-                                  {formatDisplayDate(rem.dueDate)}
-                                  {overdue ? ' (באיחור)' : ''}
-                                </span>
-                                <span aria-hidden="true">·</span>
-                                <span>{rem.assignedName}</span>
-                              </div>
+                                {formatDisplayDate(rem.dueDate)}
+                                {overdue ? ' (באיחור)' : ''}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{rem.assignedName}</span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {canEdit && rem.status === 'done' && (
-                              <button
-                                type="button"
-                                onClick={() => void toggleReminderStatus(rem.id, 'open')}
-                                className="px-2.5 py-1 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>בטל אישור</span>
-                              </button>
-                            )}
-                            {canEdit && canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => void removeReminder(rem.id)}
-                                aria-label="מחק תזכורת"
-                                className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
                         </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {canToggleVisibility && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void updateReminderVisibility(rem.id, isPrivate)
+                              }
+                              title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
+                              aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
+                              className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors shrink-0"
+                            >
+                              {isPrivate ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Globe className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          {canEdit && rem.status === 'done' && (
+                            <button
+                              type="button"
+                              onClick={() => void toggleReminderStatus(rem.id, 'open')}
+                              className="px-2.5 py-1 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>בטל אישור</span>
+                            </button>
+                          )}
+                          {canEdit && canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => void removeReminder(rem.id)}
+                              aria-label="מחק תזכורת"
+                              className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
               )}
             </>
           )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

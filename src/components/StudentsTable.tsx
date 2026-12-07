@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bell, Pin, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Bell, Lock, LogIn, Pin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { daysSince, formatDisplayDate } from '../lib/dateUtils';
 import type { CallLog, Reminder, Shiur, Student, StudentNote } from '../types';
 
@@ -11,6 +11,9 @@ interface StudentsTableProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   loading: boolean;
+  authReady: boolean;
+  isAuthenticated: boolean;
+  onOpenAuth: () => void;
   onSelectStudent: (student: Student) => void;
 }
 
@@ -32,6 +35,9 @@ export function StudentsTable({
   searchQuery,
   onSearchChange,
   loading,
+  authReady,
+  isAuthenticated,
+  onOpenAuth,
   onSelectStudent,
 }: StudentsTableProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -67,6 +73,8 @@ export function StudentsTable({
     return map;
   }, [reminders]);
 
+  const activeStatusFilter = isAuthenticated ? statusFilter : 'all';
+
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return students.filter((s) => {
@@ -75,13 +83,13 @@ export function StudentsTable({
         const hay = `${s.fullName} ${s.rabbanim}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (statusFilter === 'uncalled' && latestCallByStudent.has(s.id)) return false;
-      if (statusFilter === 'stale') {
+      if (activeStatusFilter === 'uncalled' && latestCallByStudent.has(s.id)) return false;
+      if (activeStatusFilter === 'stale') {
         const latest = latestCallByStudent.get(s.id);
         if (latest && daysSince(latest.callDate) <= 14) return false;
       }
-      if (statusFilter === 'has_notes' && !notesCountByStudent.has(s.id)) return false;
-      if (statusFilter === 'has_reminders' && !openRemindersByStudent.has(s.id)) {
+      if (activeStatusFilter === 'has_notes' && !notesCountByStudent.has(s.id)) return false;
+      if (activeStatusFilter === 'has_reminders' && !openRemindersByStudent.has(s.id)) {
         return false;
       }
       return true;
@@ -90,7 +98,7 @@ export function StudentsTable({
     students,
     shiurFilter,
     searchQuery,
-    statusFilter,
+    activeStatusFilter,
     latestCallByStudent,
     notesCountByStudent,
     openRemindersByStudent,
@@ -98,6 +106,23 @@ export function StudentsTable({
 
   return (
     <div className="space-y-3">
+      {authReady && !isAuthenticated && (
+        <div className="bg-white border border-[#dadce0] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#1f1f1f]">
+            <Lock className="w-4 h-4 text-[#1a73e8] shrink-0" />
+            <span>לצפייה בשיחות, במידע החשוב ובתזכורות יש להתחבר למערכת</span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>התחברות</span>
+          </button>
+        </div>
+      )}
+
       <div className="flex items-center gap-2">
         <div className="flex-1 flex items-center gap-2.5 bg-white border border-[#dadce0] focus-within:border-[#1a73e8] focus-within:ring-1 focus-within:ring-[#1a73e8] rounded-full px-4 py-2.5 transition-all">
           <Search className="w-4 h-4 text-[#5f6368] shrink-0" />
@@ -120,22 +145,24 @@ export function StudentsTable({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setFiltersOpen((v) => !v)}
-          aria-label="סינון לפי סטטוס"
-          aria-expanded={filtersOpen}
-          className={`p-2.5 rounded-full border transition-colors shrink-0 ${
-            filtersOpen || statusFilter !== 'all'
-              ? 'bg-[#d3e3fd] border-[#d3e3fd] text-[#041e49]'
-              : 'bg-white border-[#dadce0] text-[#5f6368] hover:bg-[#f1f3f4]'
-          }`}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-        </button>
+        {isAuthenticated && (
+          <button
+            type="button"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-label="סינון לפי סטטוס"
+            aria-expanded={filtersOpen}
+            className={`p-2.5 rounded-full border transition-colors shrink-0 ${
+              filtersOpen || statusFilter !== 'all'
+                ? 'bg-[#d3e3fd] border-[#d3e3fd] text-[#041e49]'
+                : 'bg-white border-[#dadce0] text-[#5f6368] hover:bg-[#f1f3f4]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {filtersOpen && (
+      {isAuthenticated && filtersOpen && (
         <div className="flex flex-wrap items-center gap-1.5 p-2.5 bg-white border border-[#dadce0] rounded-2xl">
           {STATUS_OPTIONS.map((opt) => (
             <button
@@ -195,8 +222,12 @@ export function StudentsTable({
                 <tr className="border-b border-[#e8eaed] text-xs font-medium text-[#5f6368]">
                   <th className="py-3 pr-5 pl-3 font-medium">שם הבחור</th>
                   <th className="py-3 px-3 font-medium">שיעור ורבנים</th>
-                  <th className="py-3 px-3 font-medium">שיחה אחרונה</th>
-                  <th className="py-3 pl-5 pr-3 font-medium text-left w-24">מעקב</th>
+                  {isAuthenticated && (
+                    <>
+                      <th className="py-3 px-3 font-medium">שיחה אחרונה</th>
+                      <th className="py-3 pl-5 pr-3 font-medium text-left w-24">מעקב</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e8eaed] text-sm">
@@ -223,54 +254,58 @@ export function StudentsTable({
                         <span className="mx-1.5" aria-hidden="true">·</span>
                         <span>{student.rabbanim}</span>
                       </td>
-                      <td className="py-3 px-2 md:px-3 text-xs whitespace-nowrap">
-                        {latestCall ? (
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`tabular-nums font-medium ${
-                                gapDays !== null && gapDays <= 7
-                                  ? 'text-[#1e8e3e]'
-                                  : gapDays !== null && gapDays > 14
-                                    ? 'text-[#d93025]'
-                                    : 'text-[#1f1f1f]'
-                              }`}
-                            >
-                              {formatDisplayDate(latestCall.callDate, true)}
-                            </span>
-                            <span className="text-[#5f6368] hidden sm:inline" aria-hidden="true">·</span>
-                            <span className="text-[#5f6368] hidden sm:inline">
-                              {latestCall.shaliachName}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-[#5f6368]">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 pl-4 md:pl-5 pr-2 md:pr-3 text-left">
-                        <div className="inline-flex items-center justify-end gap-2 text-xs text-[#5f6368] tabular-nums">
-                          {noteCount > 0 && (
-                            <span
-                              className="inline-flex items-center gap-0.5 text-[#1a73e8]"
-                              title="מידע חשוב"
-                            >
-                              <Pin className="w-3.5 h-3.5" />
-                              <span>{noteCount}</span>
-                            </span>
-                          )}
-                          {remCount > 0 && (
-                            <span
-                              className="inline-flex items-center gap-0.5 text-[#e37400]"
-                              title="תזכורות פתוחות"
-                            >
-                              <Bell className="w-3.5 h-3.5" />
-                              <span>{remCount}</span>
-                            </span>
-                          )}
-                          {noteCount === 0 && remCount === 0 && (
-                            <span className="hidden md:inline">—</span>
-                          )}
-                        </div>
-                      </td>
+                      {isAuthenticated && (
+                        <>
+                          <td className="py-3 px-2 md:px-3 text-xs whitespace-nowrap">
+                            {latestCall ? (
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`tabular-nums font-medium ${
+                                    gapDays !== null && gapDays <= 7
+                                      ? 'text-[#1e8e3e]'
+                                      : gapDays !== null && gapDays > 14
+                                        ? 'text-[#d93025]'
+                                        : 'text-[#1f1f1f]'
+                                  }`}
+                                >
+                                  {formatDisplayDate(latestCall.callDate, true)}
+                                </span>
+                                <span className="text-[#5f6368] hidden sm:inline" aria-hidden="true">·</span>
+                                <span className="text-[#5f6368] hidden sm:inline">
+                                  {latestCall.shaliachName}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[#5f6368]">—</span>
+                            )}
+                          </td>
+                          <td className="py-3 pl-4 md:pl-5 pr-2 md:pr-3 text-left">
+                            <div className="inline-flex items-center justify-end gap-2 text-xs text-[#5f6368] tabular-nums">
+                              {noteCount > 0 && (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[#1a73e8]"
+                                  title="מידע חשוב"
+                                >
+                                  <Pin className="w-3.5 h-3.5" />
+                                  <span>{noteCount}</span>
+                                </span>
+                              )}
+                              {remCount > 0 && (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[#e37400]"
+                                  title="תזכורות פתוחות"
+                                >
+                                  <Bell className="w-3.5 h-3.5" />
+                                  <span>{remCount}</span>
+                                </span>
+                              )}
+                              {noteCount === 0 && remCount === 0 && (
+                                <span className="hidden md:inline">—</span>
+                              )}
+                            </div>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}
