@@ -251,7 +251,8 @@ service cloud.firestore {
     }
 
     match /backups/{backupId} {
-      allow get, list, delete: if isAdmin() && isValidId(backupId);
+      allow get, delete: if isAdmin() && isValidId(backupId);
+      allow list: if isAdmin();
       allow create: if isActiveShaliach()
         && isValidId(backupId)
         && isValidBackup(incoming())

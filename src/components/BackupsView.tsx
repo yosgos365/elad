@@ -16,6 +16,7 @@ import {
   getLocalBackups,
   restoreBackupSnapshot,
 } from '../lib/backupService';
+import { copyTextSafely } from '../lib/copyText';
 import { formatBackupTimestamp } from '../lib/dateUtils';
 import type {
   BackupReason,
@@ -69,6 +70,7 @@ export function BackupsView({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedRules, setCopiedRules] = useState(false);
+  const [showRulesText, setShowRulesText] = useState(false);
 
   const backups = useMemo(() => {
     void localVersion;
@@ -169,33 +171,57 @@ export function BackupsView({
   return (
     <div className="space-y-4">
       {backupsRulesPending && (
-        <div className="bg-white border border-[#dadce0] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm text-[#1f1f1f]">
-            כדי לסנכרן גיבויים בענן ולשחזר מכל מכשיר, יש לפרסם את כללי ה-Firestore Rules המעודכנים
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(FIRESTORE_RULES_TEXT);
-                setCopiedRules(true);
-                setTimeout(() => setCopiedRules(false), 2500);
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>{copiedRules ? 'הועתק' : 'העתק Rules'}</span>
-            </button>
-            <a
-              href="https://console.firebase.google.com/project/shluchimoffice-elad/firestore/rules"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <span>פתח Firestore Rules</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+        <div className="bg-white border border-[#dadce0] rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-[#1f1f1f]">
+              כדי לסנכרן גיבויים בענן ולשחזר מכל מכשיר, יש לפרסם את כללי ה-Firestore Rules המעודכנים
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void copyTextSafely(FIRESTORE_RULES_TEXT).then((ok) => {
+                    if (ok) {
+                      setCopiedRules(true);
+                      setTimeout(() => setCopiedRules(false), 2500);
+                    } else {
+                      setShowRulesText(true);
+                    }
+                  });
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedRules ? 'הועתק' : 'העתק Rules'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRulesText((v) => !v)}
+                className="px-3 py-1.5 text-xs font-medium text-[#444746] bg-[#f1f3f4] hover:bg-[#e8eaed] rounded-lg transition-colors whitespace-nowrap"
+              >
+                {showRulesText ? 'הסתר טקסט' : 'הצג טקסט'}
+              </button>
+              <a
+                href="https://console.firebase.google.com/project/shluchimoffice-elad/firestore/databases/-default-/rules"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span>פתח Firestore Rules</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
+          {showRulesText && (
+            <textarea
+              readOnly
+              dir="ltr"
+              rows={8}
+              value={FIRESTORE_RULES_TEXT}
+              onFocus={(e) => e.currentTarget.select()}
+              className="w-full p-3 text-xs font-mono bg-[#f8f9fa] border border-[#dadce0] rounded-xl text-[#1f1f1f] focus:outline-none"
+            />
+          )}
         </div>
       )}
 

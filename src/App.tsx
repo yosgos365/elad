@@ -39,6 +39,7 @@ import {
   ensureDaily0001Backup,
   setLiveBackupSource,
 } from './lib/backupService';
+import { copyTextSafely } from './lib/copyText';
 import type {
   BackupSnapshot,
   CallLog,
@@ -96,6 +97,7 @@ export default function App() {
   const [rulesPending, setRulesPending] = useState(false);
   const [backupsRulesPending, setBackupsRulesPending] = useState(false);
   const [copiedRules, setCopiedRules] = useState(false);
+  const [showRulesText, setShowRulesText] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -145,6 +147,14 @@ export default function App() {
     setDataLoading(true);
     const uid = user.uid;
 
+    const failedPermissionPaths = new Set<string>();
+    const markPathOk = (path: string) => {
+      failedPermissionPaths.delete(path);
+      if (failedPermissionPaths.size === 0) {
+        setRulesPending(false);
+      }
+    };
+
     const onSnapshotPermissionError = (err: unknown, path: string) => {
       setDataLoading(false);
       const msg = err instanceof Error ? err.message : String(err);
@@ -156,6 +166,7 @@ export default function App() {
         code === 'permission-denied' ||
         msg.includes('Missing or insufficient permissions')
       ) {
+        failedPermissionPaths.add(path);
         setRulesPending(true);
       }
       console.warn(`Firestore snapshot issue for ${path}:`, msg);
@@ -169,7 +180,7 @@ export default function App() {
     const unsubShluchim = onSnapshot(
       shluchimQuery,
       (snap) => {
-        setRulesPending(false);
+        markPathOk('shluchim');
         const list = snap.docs.map((d) => d.data() as ShaliachProfile);
         setShluchim(
           list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'he'))
@@ -193,7 +204,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
-        setRulesPending(false);
+        markPathOk('calls');
         publicCallsMap.clear();
         for (const d of snap.docs) {
           publicCallsMap.set(d.id, { id: d.id, ...(d.data() as Omit<CallLog, 'id'>) });
@@ -211,7 +222,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
-        setRulesPending(false);
+        markPathOk('calls_mine');
         myCallsMap.clear();
         for (const d of snap.docs) {
           myCallsMap.set(d.id, { id: d.id, ...(d.data() as Omit<CallLog, 'id'>) });
@@ -236,6 +247,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
+        markPathOk('notes');
         publicNotesMap.clear();
         for (const d of snap.docs) {
           publicNotesMap.set(d.id, { id: d.id, ...(d.data() as Omit<StudentNote, 'id'>) });
@@ -252,6 +264,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
+        markPathOk('notes_mine');
         myNotesMap.clear();
         for (const d of snap.docs) {
           myNotesMap.set(d.id, { id: d.id, ...(d.data() as Omit<StudentNote, 'id'>) });
@@ -276,6 +289,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
+        markPathOk('reminders');
         publicRemindersMap.clear();
         for (const d of snap.docs) {
           publicRemindersMap.set(d.id, { id: d.id, ...(d.data() as Omit<Reminder, 'id'>) });
@@ -292,6 +306,7 @@ export default function App() {
         limit(300)
       ),
       (snap) => {
+        markPathOk('reminders_mine');
         myRemindersMap.clear();
         for (const d of snap.docs) {
           myRemindersMap.set(d.id, { id: d.id, ...(d.data() as Omit<Reminder, 'id'>) });
@@ -704,33 +719,57 @@ export default function App() {
 
         <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 space-y-4">
           {rulesPending && (
-            <div className="bg-white border border-[#dadce0] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm text-[#1f1f1f]">
-                יש לפרסם את כללי ה-Firestore Rules בפרויקט shluchimoffice-elad
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(FIRESTORE_RULES_TEXT);
-                    setCopiedRules(true);
-                    setTimeout(() => setCopiedRules(false), 2500);
-                  }}
-                  className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>{copiedRules ? 'הועתק' : 'העתק Rules'}</span>
-                </button>
-                <a
-                  href="https://console.firebase.google.com/project/shluchimoffice-elad/firestore/rules"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>פתח Firestore Rules</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+            <div className="bg-white border border-[#dadce0] rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm text-[#1f1f1f]">
+                  יש לפרסם את כללי ה-Firestore Rules בפרויקט shluchimoffice-elad
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void copyTextSafely(FIRESTORE_RULES_TEXT).then((ok) => {
+                        if (ok) {
+                          setCopiedRules(true);
+                          setTimeout(() => setCopiedRules(false), 2500);
+                        } else {
+                          setShowRulesText(true);
+                        }
+                      });
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedRules ? 'הועתק' : 'העתק Rules'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRulesText((v) => !v)}
+                    className="px-3 py-1.5 text-xs font-medium text-[#444746] bg-[#f1f3f4] hover:bg-[#e8eaed] rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    {showRulesText ? 'הסתר טקסט' : 'הצג טקסט'}
+                  </button>
+                  <a
+                    href="https://console.firebase.google.com/project/shluchimoffice-elad/firestore/databases/-default-/rules"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 text-xs font-medium text-white bg-[#1a73e8] hover:bg-[#1557b0] rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span>פתח Firestore Rules</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
+              {showRulesText && (
+                <textarea
+                  readOnly
+                  dir="ltr"
+                  rows={8}
+                  value={FIRESTORE_RULES_TEXT}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full p-3 text-xs font-mono bg-[#f8f9fa] border border-[#dadce0] rounded-xl text-[#1f1f1f] focus:outline-none"
+                />
+              )}
             </div>
           )}
 
@@ -753,6 +792,7 @@ export default function App() {
               isAdmin={isAdmin}
               onClose={() => setSelectedStudentId(null)}
               onOpenAuth={() => setAuthModalOpen(true)}
+              onPermissionDenied={() => setRulesPending(true)}
             />
           )}
 
@@ -786,6 +826,7 @@ export default function App() {
               isAuthenticated={Boolean(user)}
               isAdmin={isAdmin}
               onOpenAuth={() => setAuthModalOpen(true)}
+              onPermissionDenied={() => setRulesPending(true)}
               onSelectStudent={(s) => {
                 setSelectedStudentId(s.id);
                 window.scrollTo({ top: 0 });

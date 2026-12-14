@@ -18,6 +18,7 @@ interface RemindersViewProps {
   isAuthenticated: boolean;
   isAdmin: boolean;
   onOpenAuth: () => void;
+  onPermissionDenied?: () => void;
   onSelectStudent: (student: Student) => void;
 }
 
@@ -31,10 +32,12 @@ export function RemindersView({
   isAuthenticated,
   isAdmin,
   onOpenAuth,
+  onPermissionDenied,
   onSelectStudent,
 }: RemindersViewProps) {
   const [filter, setFilter] = useState<RemFilter>('all');
   const [sessionDoneIds, setSessionDoneIds] = useState<Set<string>>(() => new Set());
+  const [actionError, setActionError] = useState('');
 
   const studentById = useMemo(
     () => new Map(STUDENTS.map((s) => [s.id, s])),
@@ -60,7 +63,32 @@ export function RemindersView({
       });
   }, [reminders, filter, currentUserUid, sessionDoneIds]);
 
+  function reportError(err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('Missing or insufficient permissions') ||
+      msg.includes('permission-denied')
+    ) {
+      onPermissionDenied?.();
+      setActionError(
+        'הפעולה נכשלה: יש לפרסם את כללי ה-Firestore Rules המעודכנים ב-Firebase Console.'
+      );
+      return;
+    }
+    setActionError('הפעולה נכשלה, נסה שוב');
+  }
+
+  async function runAction(fn: () => Promise<void>) {
+    setActionError('');
+    try {
+      await fn();
+    } catch (err) {
+      reportError(err);
+    }
+  }
+
   async function handleToggle(rem: Reminder) {
+    setActionError('');
     const nextStatus = rem.status === 'open' ? 'done' : 'open';
     if (nextStatus === 'done') {
       setSessionDoneIds((prev) => {
@@ -75,7 +103,11 @@ export function RemindersView({
         return next;
       });
     }
-    await toggleReminderStatus(rem.id, nextStatus);
+    try {
+      await toggleReminderStatus(rem.id, nextStatus);
+    } catch (err) {
+      reportError(err);
+    }
   }
 
   if (!authReady) {
@@ -98,6 +130,11 @@ export function RemindersView({
 
   return (
     <div className="space-y-4">
+      {actionError && (
+        <div className="bg-[#fce8e6] text-[#d93025] text-xs sm:text-sm px-3.5 py-2.5 rounded-xl" role="alert">
+          {actionError}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="flex items-center gap-1 p-1 bg-[#f0f4f9] rounded-lg">
           <button
@@ -263,7 +300,9 @@ export function RemindersView({
                       <button
                         type="button"
                         onClick={() =>
-                          void updateReminderVisibility(rem.id, isPrivate)
+                          void runAction(() =>
+                            updateReminderVisibility(rem.id, isPrivate)
+                          )
                         }
                         title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
                         aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
@@ -289,7 +328,7 @@ export function RemindersView({
                     {canEdit && canDelete && (
                       <button
                         type="button"
-                        onClick={() => void removeReminder(rem.id)}
+                        onClick={() => void runAction(() => removeReminder(rem.id))}
                         aria-label="מחק תזכורת"
                         className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
                       >

@@ -50,6 +50,7 @@ interface StudentDrawerProps {
   isAdmin: boolean;
   onClose: () => void;
   onOpenAuth: () => void;
+  onPermissionDenied?: () => void;
 }
 
 type DrawerTab = 'calls' | 'notes' | 'reminders';
@@ -67,6 +68,7 @@ export function StudentDrawer({
   isAuthenticated,
   isAdmin,
   onOpenAuth,
+  onPermissionDenied,
 }: StudentDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>('calls');
 
@@ -95,14 +97,31 @@ export function StudentDrawer({
   const [remPublic, setRemPublic] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     setTab('calls');
     setEditingCallId(null);
     setEditingNoteId(null);
+    setSaveError('');
   }, [student?.id]);
 
   if (!student) return null;
+
+  function reportMutationError(err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes('Missing or insufficient permissions') ||
+      msg.includes('permission-denied')
+    ) {
+      onPermissionDenied?.();
+      setSaveError(
+        'השמירה נכשלה: יש לפרסם את כללי ה-Firestore Rules המעודכנים ב-Firebase Console כדי לתמוך במידע פרטי.'
+      );
+      return;
+    }
+    setSaveError('השמירה נכשלה, נסה שוב');
+  }
 
   const studentCalls = calls
     .filter((c) => c.studentId === student.id)
@@ -121,10 +140,20 @@ export function StudentDrawer({
 
   const openRemindersCount = studentReminders.filter((r) => r.status === 'open').length;
 
+  async function runMutation(fn: () => Promise<void>) {
+    setSaveError('');
+    try {
+      await fn();
+    } catch (err) {
+      reportMutationError(err);
+    }
+  }
+
   async function handleAddCall(e: FormEvent) {
     e.preventDefault();
     if (!student || !currentUserUid || !currentUserName || !callSummary.trim()) return;
     setSubmitting(true);
+    setSaveError('');
     try {
       await createCallLog({
         studentId: student.id,
@@ -137,6 +166,8 @@ export function StudentDrawer({
       });
       setCallSummary('');
       setCallDate(todayIsoDate());
+    } catch (err) {
+      reportMutationError(err);
     } finally {
       setSubmitting(false);
     }
@@ -145,6 +176,7 @@ export function StudentDrawer({
   async function handleSaveEditCall(callId: string) {
     if (!editCallSummary.trim()) return;
     setSubmitting(true);
+    setSaveError('');
     try {
       await updateCallLog({
         callId,
@@ -153,6 +185,8 @@ export function StudentDrawer({
         isPublicViewable: editCallPublic,
       });
       setEditingCallId(null);
+    } catch (err) {
+      reportMutationError(err);
     } finally {
       setSubmitting(false);
     }
@@ -162,6 +196,7 @@ export function StudentDrawer({
     e.preventDefault();
     if (!student || !currentUserUid || !currentUserName || !noteContent.trim()) return;
     setSubmitting(true);
+    setSaveError('');
     try {
       await createStudentNote({
         studentId: student.id,
@@ -173,6 +208,8 @@ export function StudentDrawer({
         isPublicViewable: notePublic,
       });
       setNoteContent('');
+    } catch (err) {
+      reportMutationError(err);
     } finally {
       setSubmitting(false);
     }
@@ -184,6 +221,7 @@ export function StudentDrawer({
       note.authorUid === currentUserUid ||
       (note.isPublicViewable !== false && isAdmin);
     setSubmitting(true);
+    setSaveError('');
     try {
       await updateStudentNote({
         noteId: note.id,
@@ -192,6 +230,8 @@ export function StudentDrawer({
         ...(canChangeVisibility ? { isPublicViewable: editNotePublic } : {}),
       });
       setEditingNoteId(null);
+    } catch (err) {
+      reportMutationError(err);
     } finally {
       setSubmitting(false);
     }
@@ -207,6 +247,7 @@ export function StudentDrawer({
     const assignedName = chosenShaliach ? chosenShaliach.displayName : currentUserName;
 
     setSubmitting(true);
+    setSaveError('');
     try {
       await createReminder({
         studentId: student.id,
@@ -221,6 +262,8 @@ export function StudentDrawer({
       });
       setRemTitle('');
       setRemDueDate(todayIsoDate());
+    } catch (err) {
+      reportMutationError(err);
     } finally {
       setSubmitting(false);
     }
@@ -318,6 +361,11 @@ export function StudentDrawer({
         </div>
       ) : (
         <div className="p-5 sm:p-6 space-y-5">
+          {saveError && (
+            <div className="bg-[#fce8e6] text-[#d93025] text-xs sm:text-sm px-3.5 py-2.5 rounded-xl" role="alert">
+              {saveError}
+            </div>
+          )}
           {tab === 'calls' && (
             <>
               {canEdit && (
@@ -397,12 +445,14 @@ export function StudentDrawer({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void updateCallLog({
-                                    callId: call.id,
-                                    callDate: call.callDate,
-                                    summary: call.summary,
-                                    isPublicViewable: isPrivate,
-                                  })
+                                  void runMutation(() =>
+                                    updateCallLog({
+                                      callId: call.id,
+                                      callDate: call.callDate,
+                                      summary: call.summary,
+                                      isPublicViewable: isPrivate,
+                                    })
+                                  )
                                 }
                                 title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
                                 aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
@@ -429,7 +479,7 @@ export function StudentDrawer({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void removeCallLog(call.id)}
+                                onClick={() => void runMutation(() => removeCallLog(call.id))}
                                 aria-label="מחק"
                                 className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors"
                               >
@@ -573,12 +623,14 @@ export function StudentDrawer({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    void updateStudentNote({
-                                      noteId: note.id,
-                                      content: note.content,
-                                      pinned: note.pinned,
-                                      isPublicViewable: isPrivate,
-                                    })
+                                    void runMutation(() =>
+                                      updateStudentNote({
+                                        noteId: note.id,
+                                        content: note.content,
+                                        pinned: note.pinned,
+                                        isPublicViewable: isPrivate,
+                                      })
+                                    )
                                   }
                                   title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
                                   aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
@@ -594,11 +646,13 @@ export function StudentDrawer({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  void updateStudentNote({
-                                    noteId: note.id,
-                                    content: note.content,
-                                    pinned: !note.pinned,
-                                  })
+                                  void runMutation(() =>
+                                    updateStudentNote({
+                                      noteId: note.id,
+                                      content: note.content,
+                                      pinned: !note.pinned,
+                                    })
+                                  )
                                 }
                                 aria-label={note.pinned ? 'בטל נעיצה' : 'נעץ'}
                                 className="p-1.5 rounded-lg text-[#5f6368] hover:bg-[#f1f3f4] transition-colors"
@@ -625,7 +679,7 @@ export function StudentDrawer({
                               {isOwner && (
                                 <button
                                   type="button"
-                                  onClick={() => void removeStudentNote(note.id)}
+                                  onClick={() => void runMutation(() => removeStudentNote(note.id))}
                                   aria-label="מחק"
                                   className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors"
                                 >
@@ -790,9 +844,11 @@ export function StudentDrawer({
                             type="button"
                             disabled={!canEdit}
                             onClick={() =>
-                              void toggleReminderStatus(
-                                rem.id,
-                                rem.status === 'open' ? 'done' : 'open'
+                              void runMutation(() =>
+                                toggleReminderStatus(
+                                  rem.id,
+                                  rem.status === 'open' ? 'done' : 'open'
+                                )
                               )
                             }
                             aria-label={
@@ -854,7 +910,9 @@ export function StudentDrawer({
                             <button
                               type="button"
                               onClick={() =>
-                                void updateReminderVisibility(rem.id, isPrivate)
+                                void runMutation(() =>
+                                  updateReminderVisibility(rem.id, isPrivate)
+                                )
                               }
                               title={isPrivate ? 'הפוך לציבורי (לכולם)' : 'הפוך לפרטי (רק לי)'}
                               aria-label={isPrivate ? 'הפוך לציבורי' : 'הפוך לפרטי'}
@@ -870,7 +928,11 @@ export function StudentDrawer({
                           {canEdit && rem.status === 'done' && (
                             <button
                               type="button"
-                              onClick={() => void toggleReminderStatus(rem.id, 'open')}
+                              onClick={() =>
+                                void runMutation(() =>
+                                  toggleReminderStatus(rem.id, 'open')
+                                )
+                              }
                               className="px-2.5 py-1 text-xs font-medium text-[#1a73e8] bg-[#f0f4f9] hover:bg-[#d3e3fd] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
@@ -880,7 +942,7 @@ export function StudentDrawer({
                           {canEdit && canDelete && (
                             <button
                               type="button"
-                              onClick={() => void removeReminder(rem.id)}
+                              onClick={() => void runMutation(() => removeReminder(rem.id))}
                               aria-label="מחק תזכורת"
                               className="p-1.5 rounded-lg text-[#5f6368] hover:text-[#d93025] hover:bg-[#fce8e6] transition-colors shrink-0"
                             >
